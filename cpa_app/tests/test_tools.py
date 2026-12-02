@@ -122,9 +122,12 @@ def test_dt3_recording_manual_and_fca(case):
     r = t.record_check_result("Acme", "aml", "unavailable", "manual register", "doc-1", case, manual=True,
                               performed_by="analyst-7")
     assert r["case_effect"] == "Check open until evidenced"
-    r = t.record_check_result("HIT TEST PERSON", "sanctions", "confirmed_match", "screening", "alert-9", case)
+    r = t.record_check_result("HIT TEST PERSON", "sanctions", "confirmed_match", "screening", "alert-9", case,
+                              list_version="UKSL-2026-12-01")
     assert r["hit_opened"] and case.state["case_halted"] is True
-    assert t.sanctions_screen("Hit Test Person", case)["result"] == "potential_match"
+    assert case.state["checks"][-1]["list_version"] == "UKSL-2026-12-01"
+    s = t.sanctions_screen("Hit Test Person", case)
+    assert s["result"] == "potential_match" and s["matches"][0]["unique_id"] == "TEST0001"
     reg = t.check_register(case)
     assert reg["summary"]["outstanding"] > 0 and reg["hits_open"][0]["party"] == "HIT TEST PERSON"
 
@@ -148,7 +151,7 @@ def test_parallel_agents_write_partitions_and_merge(case):
 def test_credit_search_needs_consent_and_staleness(case):
     assert t.credit_reference_lookup(case)["status"] == "blocked"
     t.record_info_item("consent", "signed", "form", "dealer", "2026-11-03", case)
-    assert t.credit_reference_lookup(case)["result"]["provider"].startswith("Experian")
+    assert "Public Registry Indicators" in t.credit_reference_lookup(case)["result"]["provider"]
     s = t.assess_staleness("sanctions_screening", "", case)
     assert s["stale"] is True and s["action"] == "Re-screen"
 

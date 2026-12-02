@@ -180,3 +180,10 @@ def test_unresolved_registry_discrepancy_blocks():
     d = [{"field": "director", "issue": "on registry but not supplied"}]
     assert "BR-D01" in _eval(registry_discrepancies=d)["gaps"][0]["action"]
     assert _eval(registry_discrepancies=[{**d[0], "resolved_by": "Jane Smith"}])["result"] == "PASS"
+
+
+def test_iso_date_near_measure_label_is_not_mistaken_for_figure():
+    secs = copy.deepcopy(READY["sections"])
+    secs["conduct_performance"] = SEC("Facility utilisation as at 2026-11-01 is 80.00%, with gearing 1.50x.")
+    r = _eval(sections=secs)
+    assert r["result"] == "PASS" and r["gaps"] == []

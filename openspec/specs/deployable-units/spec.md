@@ -76,11 +76,15 @@ Uploaded documents SHALL be stored where any replica of any LDU can read them. D
 - **THEN** the agent reads the same bytes, and the provenance recorded for extracted facts names the same document ID
 
 ### Requirement: External data behind one LDU
-All calls to external data sources (registry, sanctions, adverse media, credit reference) SHALL go through the `external-adapters` LDU. That LDU SHALL enforce a per-provider rate limit and keep the STUB labelling of results.
+All calls to external data sources (registry, sanctions, adverse media, credit reference) SHALL go through the `external-adapters` LDU. That LDU SHALL enforce a per-provider rate limit and return authentic provider provenance on results across both single-process and distributed modes.
 
 #### Scenario: Provider rate limit
 - **WHEN** agents across several LDUs request more registry lookups per second than the configured limit
 - **THEN** the excess requests wait instead of reaching the provider, and every result is still returned
+
+#### Scenario: Active provider set reported on health check
+- **WHEN** a caller queries `GET /health` on `external-adapters`
+- **THEN** it reports `adverse_media`, `companies_house`, `credit_reference`, and `sanctions` as its active providers
 
 ### Requirement: Failure isolation
 If an LDU is unavailable, steps for it SHALL wait in the queue. Run status SHALL show which LDU the run is waiting for. Other LDUs and all human actions that are allowed in the current state SHALL keep working.

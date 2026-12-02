@@ -1,13 +1,17 @@
-"""external-adapters LDU (deployable-units: external data behind one LDU; design D8)."""
-import asyncio
+"""external-adapters LDU & live zero-cost provider unit tests (mocked HTTP/XML, zero live traffic)."""
+from __future__ import annotations
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from conftest import fake_ctx
 from cpa_agents import tools as t
 from cpa_agents.ldu import services
 from cpa_agents.ldu.services import adapters
-from conftest import fake_ctx
+from cpa_agents.ldu.services.providers import _http, adverse_media, companies_house, credit_reference, uk_sanctions
+from cpa_agents.rules.policy import from_dict
+from cpa_agents.rules.registry import compare_all
 
 
 @pytest.fixture(autouse=True)
@@ -33,15 +37,17 @@ def case(store):
     return ctx
 
 
-def test_tools_get_the_same_stub_results_in_both_modes(case, ldu_mode):
-    assert t.companies_house_lookup("01234567", case)["record"]["provider"] == "Companies House (STUB)"
+def test_tools_get_the_same_results_in_both_modes(case, ldu_mode):
+    assert t.companies_house_lookup("01234567", case)["record"]["provider"] == "Companies House"
     assert t.companies_house_lookup("99999999", case)["status"] == "unavailable"
     s = t.sanctions_screen("Acme Motors Ltd", case)
     assert s["status"] == "ok" and s["result"] in ("clear", "potential_match", "confirmed_match") and s["list_version"]
+    assert s["provider"] == "UK Sanctions List (FCDO/OFSI)"
     m = t.adverse_media_search("Acme Motors Ltd", case)
-    assert m["sources_searched"] == ["STUB news index"]
+    assert "Google News UK RSS" in m["sources_searched"] and "STUB news index" not in m["sources_searched"]
     case.state["info_items"] = [{"info_class": "consent"}]
-    assert t.credit_reference_lookup(case)["status"] in ("ok", "unavailable")
+    cr = t.credit_reference_lookup(case)
+    assert cr["status"] == "ok" and "Public Registry Indicators" in cr["result"]["provider"]
 
 
 def test_rate_limit_makes_excess_requests_wait_and_answers_all():
@@ -63,7 +69,227 @@ def test_service_rate_limits_and_returns_every_result(monkeypatch):
     monkeypatch.setenv("CPA_ADAPTER_SANCTIONS_RATE", "5")
     c = TestClient(adapters.create_service())
     results = [c.post("/lookup/sanctions", json={"party": f"Party {i}"}).json() for i in range(8)]
-    assert len(results) == 8 and all(r["stub"] for r in results)
+    assert len(results) == 8 and all(r["provider"] == "UK Sanctions List (FCDO/OFSI)" for r in results)
     assert adapters.bucket("sanctions").waited >= 2           # requests over the burst of 5 waited for a token
     assert c.post("/lookup/nope", json={}).status_code == 404
     assert c.get("/health").json()["providers"] == ["adverse_media", "companies_house", "credit_reference", "sanctions"]
+
+
+def test_cache_dir_and_name_psc_helpers(tmp_path):
+    blocked_file = tmp_path / "not_a_directory"
+    blocked_file.write_text("file blocking mkdir", encoding="utf-8")
+    resolved = _http.cache_dir(preferred=blocked_file / "nested")
+    assert resolved.is_dir()
+
+    assert _http.normalise_officer_name("SMITH, Jane Mary") == "Jane Mary Smith"
+    assert _http.normalise_officer_name("O'CONNOR, Sir Patrick, OBE") == "Patrick O'Connor"
+    assert _http.normalise_officer_name("MCGREGOR, Dr Fiona-Anne") == "Fiona-Anne McGregor"
+    assert _http.normalise_officer_name("ACME SECRETARIES LIMITED", corporate=True) == "ACME SECRETARIES LIMITED"
+    assert _http.strip_party_annotations("Acme Motors Ltd (registered number 01234567)") == "Acme Motors Ltd"
+    assert _http.parse_psc_ownership(["ownership-of-shares-75-to-100-percent"]) == {
+        "ownership_band": "75-100%",
+        "pct_min": 75.0,
+        "pct_max": 100.0,
+    }
+
+
+def _ch_transport() -> httpx.MockTransport:
+    def handler(req: httpx.Request) -> httpx.Response:
+        path = req.url.path
+        if path == "/company/05984855":
+            return httpx.Response(200, json={
+                "company_name": "VERTU MOTORS PLC",
+                "company_number": "05984855",
+                "company_status": "active",
+                "type": "plc",
+                "date_of_creation": "2006-11-01",
+                "sic_codes": ["45111"],
+                "registered_office_address": {
+                    "address_line_1": "Vertu House, Fifth Avenue Business Park",
+                    "locality": "Gateshead",
+                    "postal_code": "NE11 0XA",
+                },
+                "accounts": {"overdue": False},
+                "confirmation_statement": {"overdue": False},
+                "has_insolvency_history": False,
+            })
+        if path == "/company/05984855/officers":
+            return httpx.Response(200, json={"items": [
+                {"name": "FORRESTER, Robert Thomas", "officer_role": "director"},
+                {"name": "FORMER, Resigned Person", "officer_role": "director", "resigned_on": "2022-05-01"},
+                {"name": "SECRETARY, Company", "officer_role": "secretary"},
+            ]})
+        if path == "/company/05984855/persons-with-significant-control":
+            return httpx.Response(200, json={"items": [
+                {
+                    "name": "Mr Robert Thomas Forrester",
+                    "name_elements": {"forename": "Robert", "middle_name": "Thomas", "surname": "Forrester"},
+                    "kind": "individual-person-with-significant-control",
+                    "natures_of_control": ["ownership-of-shares-75-to-100-percent"],
+                },
+                {
+                    "name": "Ceased Holder",
+                    "ceased_on": "2021-01-01",
+                    "kind": "individual-person-with-significant-control",
+                    "natures_of_control": ["ownership-of-shares-25-to-50-percent"],
+                },
+            ]})
+        if path == "/company/05984855/charges":
+            return httpx.Response(200, json={
+                "total_count": 3,
+                "satisfied_count": 2,
+                "items": [{"status": "outstanding"}, {"status": "satisfied"}, {"status": "fully-satisfied"}],
+            })
+        if path == "/company/05984855/insolvency":
+            return httpx.Response(404, json={"errors": [{"error": "company-insolvencies-not-found"}]})
+        if path == "/company/99999999":
+            return httpx.Response(404, json={"errors": [{"error": "company-profile-not-found"}]})
+        return httpx.Response(500, json={"error": "unexpected"})
+
+    return httpx.MockTransport(handler)
+
+
+def test_companies_house_provider_and_psc_band_comparison(monkeypatch):
+    companies_house.clear_cache()
+    monkeypatch.delenv("COMPANIES_HOUSE_API_KEY", raising=False)
+    assert companies_house.lookup("05984855", transport=_ch_transport())["reason"] == "api_key_unconfigured"
+
+    monkeypatch.setenv("COMPANIES_HOUSE_API_KEY", "test-free-key")
+    res = companies_house.lookup("5984855", transport=_ch_transport())
+    rec = res["record"]
+    assert res["provider"] == "Companies House"
+    assert rec["entity"]["registered_number"] == "05984855"
+    assert rec["directors"] == ["Robert Thomas Forrester"]
+    assert rec["shareholders"][0]["ownership_band"] == "75-100%"
+    assert rec["charges"] == {"total": 3, "outstanding": 1, "satisfied": 2, "part_satisfied": 0}
+
+    pol = from_dict({"version": "t", "tolerances": {"ownership_percentage_points": 0.5}})
+    cmp_ok = compare_all(
+        {"entity": {"name": "Vertu Motors plc", "registered_number": "05984855"},
+         "directors": ["Robert Thomas Forrester"],
+         "shareholders": [{"name": "Robert Thomas Forrester", "pct": 80}]},
+        rec,
+        pol,
+    )
+    assert not any(d["field"] == "shareholder_pct" for d in cmp_ok["discrepancies"])
+
+    cmp_bad = compare_all(
+        {"entity": {"name": "Vertu Motors plc", "registered_number": "05984855"},
+         "directors": ["Robert Thomas Forrester"],
+         "shareholders": [{"name": "Robert Thomas Forrester", "pct": 30}]},
+        rec,
+        pol,
+    )
+    assert any(d["field"] == "shareholder_pct" and d["issue"] == "outside PSC ownership band"
+               for d in cmp_bad["discrepancies"])
+
+    assert companies_house.lookup("99999999", transport=_ch_transport())["reason"] == "not_found"
+    timeout_tr = httpx.MockTransport(lambda req: (_ for _ in ()).throw(httpx.ReadTimeout("timed out", request=req)))
+    companies_house.clear_cache()
+    assert companies_house.lookup("05984855", transport=timeout_tr)["reason"] == "upstream_error"
+
+
+SAMPLE_UKSL_XML = b"""<?xml version="1.0" encoding="utf-8"?>
+<Designations>
+  <DateGenerated>01/12/2026</DateGenerated>
+  <Designation>
+    <UniqueID>AFG0001</UniqueID>
+    <OFSIGroupID>12703</OFSIGroupID>
+    <Names>
+      <Name><Name6>HAJI KHAIRULLAH HAJI SATTAR MONEY EXCHANGE</Name6><NameType>Primary Name</NameType></Name>
+      <Name><Name6>Haji Salam Hawala</Name6><NameType>Alias</NameType></Name>
+    </Names>
+    <RegimeName>The Afghanistan (Sanctions) (EU Exit) Regulations 2020</RegimeName>
+    <IndividualEntityShip>Entity</IndividualEntityShip>
+    <SanctionsImposed>Asset freeze</SanctionsImposed>
+  </Designation>
+  <Designation>
+    <UniqueID>AFG0002</UniqueID>
+    <OFSIGroupID>12800</OFSIGroupID>
+    <Names>
+      <Name><Name1>MOHAMMAD</Name1><Name2>HASSAN</Name2><Name6>AKHUND</Name6><NameType>Primary Name</NameType></Name>
+    </Names>
+    <RegimeName>The Afghanistan (Sanctions) (EU Exit) Regulations 2020</RegimeName>
+    <IndividualEntityShip>Individual</IndividualEntityShip>
+    <SanctionsImposed>Asset freeze</SanctionsImposed>
+  </Designation>
+</Designations>
+"""
+
+
+def test_uk_sanctions_streams_into_sqlite_and_reuses_cache(tmp_path):
+    calls = [0]
+    tr = httpx.MockTransport(lambda req: (calls.__setitem__(0, calls[0] + 1) or httpx.Response(200, content=SAMPLE_UKSL_XML)))
+
+    r_clear = uk_sanctions.lookup("Vertu Motors plc", transport=tr, cache_folder=tmp_path, now_fn=lambda: 1000.0)
+    assert r_clear["result"] == "clear" and r_clear["list_version"] == "UKSL-2026-12-01" and calls[0] == 1
+    assert (tmp_path / "uk_sanctions.sqlite3").is_file() and list(tmp_path.glob("*.xml")) == []
+
+    r_alias = uk_sanctions.lookup("Haji Salam Hawala Ltd", transport=tr, cache_folder=tmp_path, now_fn=lambda: 1100.0)
+    assert calls[0] == 1 and r_alias["result"] == "potential_match" and r_alias["matches"][0]["unique_id"] == "AFG0001"
+
+    r_ind = uk_sanctions.lookup("Akhund Mohammad Hassan", transport=tr, cache_folder=tmp_path, now_fn=lambda: 1200.0)
+    assert calls[0] == 1 and r_ind["result"] == "potential_match" and r_ind["matches"][0]["unique_id"] == "AFG0002"
+
+    fail_tr = httpx.MockTransport(lambda req: (_ for _ in ()).throw(httpx.ConnectError("offline", request=req)))
+    r_stale = uk_sanctions.lookup("Vertu Motors plc", transport=fail_tr, cache_folder=tmp_path, now_fn=lambda: 1000.0 + 25 * 3600)
+    assert r_stale["result"] == "clear" and r_stale["stale_cache"] is True
+
+    r_unavail = uk_sanctions.lookup("Vertu Motors plc", transport=fail_tr, cache_folder=tmp_path / "empty", now_fn=lambda: 1000.0)
+    assert r_unavail["result"] == "unavailable" and r_unavail["list_version"] == "UNAVAILABLE"
+
+
+def test_adverse_media_and_credit_reference_providers(monkeypatch):
+    companies_house.clear_cache()
+    monkeypatch.setenv("COMPANIES_HOUSE_API_KEY", "test-free-key")
+
+    def media_handler(req: httpx.Request) -> httpx.Response:
+        host = req.url.host
+        if "companieshouse" in host:
+            return httpx.Response(200, json={"items": [{"title": "BADACTOR, John Paul", "links": {"self": "/disqualified-officers/natural/xyz"}}]})
+        if "thegazette" in host:
+            return httpx.Response(202, text="", headers={"content-type": "text/html"})
+        if "news.google.com" in host:
+            rss = '<?xml version="1.0"?><rss version="2.0"><channel><item><title>John Paul Badactor convicted in dealership fraud probe</title><link>https://example.com/news/1</link></item></channel></rss>'
+            return httpx.Response(200, text=rss, headers={"content-type": "application/xml"})
+        return httpx.Response(404)
+
+    r_hit = adverse_media.lookup("John Paul Badactor", transport=httpx.MockTransport(media_handler))
+    assert r_hit["result"] == "potential_match" and len(r_hit["hits"]) == 2
+    assert "The Gazette (Insolvency)" not in r_hit["sources_searched"]
+    assert adverse_media.lookup("Vertu Motors plc", transport=httpx.MockTransport(media_handler))["result"] == "clear"
+
+    monkeypatch.setenv("CPA_CREDIT_REFERENCE_MODE", "public_proxy")
+    proxy_tr = httpx.MockTransport(
+        lambda req: httpx.Response(200, json={"entry": []}, headers={"content-type": "application/json"})
+        if "thegazette" in req.url.host else _ch_transport().handle_request(req)
+    )
+    cr = credit_reference.lookup("05984855", transport=proxy_tr)
+    assert cr["record"]["risk_band"] == "low_public_risk" and cr["record"]["charges_outstanding"] == 1
+    assert credit_reference.lookup("99999999", transport=proxy_tr)["record"] is None
+    monkeypatch.setenv("CPA_CREDIT_REFERENCE_MODE", "unavailable")
+    assert credit_reference.lookup("05984855", transport=proxy_tr)["reason"] == "mode_unavailable"
+
+
+def test_not_found_records_blocking_discrepancy_and_canonicalises_check_register(store, monkeypatch):
+    monkeypatch.delenv("CPA_ADAPTERS_FACTORY", raising=False)
+    monkeypatch.setattr(adapters, "PROVIDERS", {
+        **adapters.LIVE_PROVIDERS,
+        "companies_house": lambda registered_number: {"record": None, "provider": "Companies House", "reason": "not_found"},
+        "sanctions": lambda party: {"result": "clear", "list_version": "UKSL-2026-12-01", "matches": [], "provider": "UK Sanctions List (FCDO/OFSI)"},
+    })
+    ctx = fake_ctx(session_id="nf-1", agent="entity_structure")
+    t.register_case("Acme Motors Ltd", "01234567", ["increased borrowing request"], "OEM partner", "Jane Smith", ctx)
+    t.get_requirement_checklist(ctx)
+    t.record_party("A. Director", "director", ctx, source="application_form.docx")
+    t.record_party("A. Director", "shareholder", ctx, ownership_pct=100, source="application_form.docx")
+
+    assert t.companies_house_lookup("01234567", ctx)["status"] == "not_found"
+    assert t.compare_with_registry(ctx)["matches"] is False
+    fields = [d["field"] for d in ctx.state["registry_discrepancies"]]
+    assert "registered_number" in fields and "director" in fields and "shareholder" in fields
+
+    t.record_check_result("Acme Motors Ltd (registered number 01234567)", "sanctions", "clear", "sanctions_screen", "UKSL clear", ctx, list_version="UKSL-2026-12-01")
+    reg = {r["party"] + "/" + r["check"]: r for r in t.check_register(ctx)["register"]}
+    assert reg["Acme Motors Ltd/sanctions"]["status"] == "complete"
+    assert reg["Acme Motors Ltd/sanctions"]["list_version"] == "UKSL-2026-12-01"

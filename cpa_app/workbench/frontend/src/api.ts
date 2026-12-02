@@ -8,14 +8,20 @@ export type CaseSummary = {
 };
 export type QueueItem = Waiting & { sid: string; case_id: string | null; dealer: string; stage: string };
 export type Gap = { rule: string; result: string; reason: string; action: string; item?: string };
-export type RegisterLine = { party: string; role: string; check: string; marker: string; status: string; reason: string | null; manual?: boolean };
+export type RegisterLine = {
+  party: string; role: string; check: string; marker: string; status: string; reason: string | null;
+  manual?: boolean; tool_used?: string | null; list_version?: string | null; evidence_ref?: string | null;
+  check_date?: string | null;
+};
 export type Gate = {
   result: "PASS" | "ADVISORY" | "BLOCK"; deciding_rule: string; gaps: Gap[]; advisories: Gap[];
   completeness: { display: string; value: number | null }; mandatory_items: { complete: number; applicable: number };
   check_register: RegisterLine[]; policy_version: string; submission_may_be_authorised: boolean;
 };
-export type RunStatus = { state: string; workflow: string | null; error: string | null; agents_completed: string[]; events: number;
-  waiting_on?: string | null; failed_step?: string | null };
+export type RunStatus = {
+  state: string; workflow: string | null; error: string | null; agents_completed: string[]; events: number;
+  waiting_on?: string | null; failed_step?: string | null
+};
 export type Perm = { allowed: boolean; reason: string };
 export type Pack = { id: number; version: number; sha256: string; created_at: string; created_by: string; reason: string };
 export type Query = { id: number; text: string; raised_by: string; owner: string | null; status: string; resolution: string | null; raised_at: string };
@@ -27,11 +33,15 @@ export type CaseDetail = {
   diffs: Record<string, string>; packs: Pack[]; queries: Query[]; reconciliation?: ReconItem[];
 };
 export type ReconValue = { label: string; value: number | string; source: string | null };
-export type ReconItem = { key: string; kind: string; severity: "BLOCK" | "ADVISORY"; period: string | null; field: string | null;
+export type ReconItem = {
+  key: string; kind: string; severity: "BLOCK" | "ADVISORY"; period: string | null; field: string | null;
   description: string; values: ReconValue[]; difference: number | null; tolerance: string | null; action: string;
-  explained: { explanation: string; by: string; date: string } | null };
-export type AuditEvent = { seq: number; at: string; actor_type: string; actor: string; action: string; tool: string | null;
-  result_status: string | null; detail: Record<string, unknown> | null };
+  explained: { explanation: string; by: string; date: string } | null
+};
+export type AuditEvent = {
+  seq: number; at: string; actor_type: string; actor: string; action: string; tool: string | null;
+  result_status: string | null; detail: Record<string, unknown> | null
+};
 
 export type Sample = { name: string; title: string; summary: string; documents: string[]; expect: string[] };
 

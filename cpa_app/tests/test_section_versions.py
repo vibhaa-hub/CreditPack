@@ -40,3 +40,12 @@ def test_decision_language_still_rejected_without_a_version(store):
 def test_section_needs_a_registered_case(store):
     r = t.save_template_section("business_background", "text", [], fake_ctx())
     assert r["status"] == "error" and "register" in r["message"]
+
+
+def test_section_diff_handles_none_entries_in_evidence(store):
+    ctx = fake_ctx(session_id="sv-none", agent="p06_template", state={"case_id": "CASE-NONE"})
+    t.save_template_section("business_background", "Draft one.", [None, "FY2025 audited accounts"], ctx)
+    store.add_section_version("CASE-NONE", "business_background", "Draft two.", [None, "facility statement"],
+                              label="non-human draft", reviewed=False, actor="p06_template")
+    diff = store.section_diff("CASE-NONE", "business_background", 1, 2)
+    assert "FY2025 audited accounts" in diff and "facility statement" in diff

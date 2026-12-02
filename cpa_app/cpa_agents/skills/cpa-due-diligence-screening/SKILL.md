@@ -20,16 +20,19 @@ Run or record every required check, evidence it fully, and keep hits in front of
 - **Exceptions:** only an authorised role with a reason can allow submission with an open check (REQ-034, BR-E04).
 
 ## Shared rules for all sub-agents
-- Work from the mandatory check register (`check_register`): every party × check the DT-1 checklist requires. Parties = entity, directors, shareholders, UBOs (BR-D02).
-- Record every check with `record_check_result`: party, check, result, tool or source, evidence, and whether it was manual. The tool refuses a record without evidence (REQ-033, REQ-035).
+- Work from the mandatory check register (`check_register`): every party × check the DT-1 checklist requires. Parties = entity, directors, shareholders, UBOs (BR-D02). Always pass the exact party name (e.g. `"Acme Motors Ltd"`, `"A. Director"`), without appending parenthetical registration numbers or role labels.
+- Record every check with `record_check_result`: party, check, result, tool or source, evidence, and (for sanctions) `list_version`. The tool refuses a record without evidence (REQ-033, REQ-035).
 - Outcomes follow DT-3: clear → record; potential match → hold for disposition; confirmed match → escalate and halt; unavailable → manual alternative with evidence, or hold; expired → re-perform; ID&V failed → notify the owner and request alternative evidence.
 - If a screening source is unavailable, record `unavailable` and say a manual alternative with evidence is needed (REQ-092).
 
 ## Sub-agent: sanctions
-Screen the entity, every director, shareholder and beneficial owner with `sanctions_screen`, then record each result with `record_check_result` (check `sanctions`), keeping the list version and date (REQ-027). A party added later is screened before submission (BR-D02). For any match, call `request_hit_disposition`.
+Screen the entity, every director, shareholder and beneficial owner in `parties` with `sanctions_screen` (using each party's exact `name`), then record each result with `record_check_result` (check `sanctions`, passing `list_version` returned by `sanctions_screen`), keeping the list version and date (REQ-027). A party added later is screened before submission (BR-D02). For any match, call `request_hit_disposition`.
 
 ## Sub-agent: identity
-For each party in the register, record KYC (`kyc`), AML (`aml`) and, for individuals, ID&V (`idv`) using the information on file (REQ-025, REQ-026, REQ-028). Record the source used. Where no automated source exists, record the check as manual only if evidence exists. Otherwise leave it outstanding and say what is missing. FCA regulatory checks: scope is NOT CONFIGURED (OQ-01); report that and do not record one.
+For each party in the register, record KYC (`kyc`), AML (`aml`) and, for individuals, ID&V (`idv`) using `registry_record`, `verifications` and `info_items` on file (REQ-025, REQ-026, REQ-028):
+- When `registry_record.status == "active"` and entity details match on Companies House, record entity `kyc` as `clear` citing the Companies House record and retrieval date; when `registry_record.status` is `"not_found"` or `"unavailable"`, record entity `kyc` as `unavailable` citing the registry status so a manual check is required.
+- Where no automated AML CDD or individual ID&V verification source exists on file, record `aml` as `unavailable` (requiring manual CDD evidence under REQ-092) and `idv` as `unavailable` or `idv_failed` citing what identity evidence is missing, unless verified documentary evidence is already held. Never invent clear AML or ID&V results without official evidence.
+- FCA regulatory checks: scope is NOT CONFIGURED (OQ-01); report that and do not record one.
 
 ## Sub-agent: adverse_media
 Run `adverse_media_search` for the entity and each individual, and record each result (check `adverse_media`) with the sources searched (REQ-031). Anything adverse is recorded as `potential_match` and sent for disposition with `request_hit_disposition`.

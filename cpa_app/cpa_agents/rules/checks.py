@@ -2,7 +2,23 @@
 to action and case effect, re-performance on expiry (BR-P11) and manual alternatives (REQ-035/092).
 Hits are never cleared here: only a recorded human disposition clears a hit (REQ-032, BR-P03)."""
 from .policy import Policy
+from .registry import norm_name
 from .validity import assess
+
+import re
+
+_PARTY_ANNOT = re.compile(
+    r"\s*\((?:[^)]*\b(?:registered|registration|reg\.?\s*no|company\s*no|number|"
+    r"director|shareholder|ubo|beneficial|individual|corporate)\b[^)]*|"
+    r"\s*(?:[a-z]{2})?\d{6,8}\s*|[^)]*\d+(?:\.\d+)?%\s*)\)",
+    re.IGNORECASE,
+)
+
+
+def canon_party(name: str) -> str:
+    """Canonical party key: strips parenthetical reg/role notes and normalises legal suffixes."""
+    cleaned = _PARTY_ANNOT.sub(" ", name or "")
+    return norm_name(cleaned)
 
 CHECK_TYPES = ("kyc", "aml", "sanctions", "idv", "adverse_media", "fca_regulatory")
 CHECK_VALIDITY_CLASS = {"sanctions": "sanctions_screening", "idv": "idv_result", "adverse_media": "adverse_media"}
@@ -73,7 +89,8 @@ def validate_manual(record: dict) -> list[str]:
 
 
 def latest(records: list[dict], party: str, check: str) -> dict | None:
-    hits = [r for r in records if r.get("party", "").lower() == party.lower() and r.get("check") == check]
+    target = canon_party(party)
+    hits = [r for r in records if canon_party(r.get("party", "")) == target and r.get("check") == check]
     return hits[-1] if hits else None
 
 
@@ -81,7 +98,7 @@ def register_status(register: list[dict], records: list[dict], hits_open: list[d
                     policy: Policy, cra_recorded: bool) -> list[dict]:
     """Status of every register line: complete / outstanding / open / hold / halted / reperform."""
     status = []
-    open_keys = {(h.get("party", "").lower(), h.get("check")) for h in hits_open or []}
+    open_keys = {(canon_party(h.get("party", "")), h.get("check")) for h in hits_open or []}
     for line in register:
         st = dict(line)
         if line["check"] == "cra":
@@ -94,7 +111,7 @@ def register_status(register: list[dict], records: list[dict], hits_open: list[d
             st.update(status="outstanding", reason=f"{line['check']} not performed for {line['party']}")
         else:
             o = outcome(rec["result"])
-            if (line["party"].lower(), line["check"]) in open_keys:
+            if (canon_party(line["party"]), line["check"]) in open_keys:
                 st.update(status="halted" if o["halts_case"] else "hold", reason=o["case_effect"])
             elif o["state_effect"] == "complete" or (rec.get("manual") and not validate_manual(rec)
                                                     and o["outcome"] == "unavailable"):
@@ -108,5 +125,7 @@ def register_status(register: list[dict], records: list[dict], hits_open: list[d
                 st.update(status="complete", reason=None, dispositioned=True)   # hit no longer open
             else:
                 st.update(status="open", reason=o["case_effect"] + f" ({o['action']})")
+            st.update(tool_used=rec.get("tool_used"), list_version=rec.get("list_version"),
+                      evidence_ref=rec.get("evidence_ref"), check_date=rec.get("date"))
         status.append(st)
     return status

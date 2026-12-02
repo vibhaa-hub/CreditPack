@@ -235,8 +235,9 @@ class Store:
         a, b = by_v[v1], by_v[v2]
 
         def lines(r):
+            ev_strs = [str(x) for x in (r["evidence"] or []) if x is not None and str(x).strip()]
             return (r["text"].splitlines(keepends=True)
-                    + [f"\n[evidence: {', '.join(r['evidence'] or [])}] [reviewed: {r['reviewed']}]\n"])
+                    + [f"\n[evidence: {', '.join(ev_strs)}] [reviewed: {r['reviewed']}]\n"])
         return "".join(difflib.unified_diff(lines(a), lines(b), f"{section} v{v1}", f"{section} v{v2}"))
 
     # ---------- Credit queries (REQ-065, BR-P13) ----------

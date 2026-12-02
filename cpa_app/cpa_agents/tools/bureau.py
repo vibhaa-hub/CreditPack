@@ -19,15 +19,17 @@ def lookup_held_data(tool_context: ToolContext) -> dict:
 
 
 def credit_reference_lookup(tool_context: ToolContext) -> dict:
-    """Credit reference result for the dealer (STUB data until the Experian/Equifax adapters exist).
+    """Credit reference / public-registry credit indicators for the dealer via external-adapters.
     Requires the dealer's consent to searches on file (REQ-012)."""
     st = S(tool_context)
     if not any(i.get("info_class") == "consent" for i in st.get("info_items") or []):
         return {"status": "blocked", "message": "no consent to searches on file (REQ-012): search not performed"}
-    rec = adapters.lookup("credit_reference", registered_number=st.get("registered_number") or "")["record"]
+    res = adapters.lookup("credit_reference", registered_number=st.get("registered_number") or "")
+    rec = res.get("record")
     if not rec:
         return {"status": "unavailable", "message": "no bureau result; manual alternative with evidence needed (REQ-092)"}
-    st["credit_reference"] = {**rec, "retrieved": today()}
+    provider = rec.get("provider") or res.get("provider") or "UK Public Registry Indicators (Companies House / The Gazette)"
+    st["credit_reference"] = {**rec, "provider": provider, "retrieved": today()}
     return {"status": "ok", "result": st["credit_reference"]}
 
 

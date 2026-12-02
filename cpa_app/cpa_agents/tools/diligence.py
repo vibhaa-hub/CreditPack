@@ -9,25 +9,44 @@ from ._common import S, append, collect, need_case, policy, today
 RECORDABLE = ("kyc", "aml", "sanctions", "idv", "adverse_media", "fca_regulatory")
 
 
+def _resolve_party_name(st: dict, raw_party: str) -> str:
+    target = ch.canon_party(raw_party)
+    for known in ch.parties_from_state(st):
+        if ch.canon_party(known["name"]) == target:
+            return known["name"]
+    cleaned = ch._PARTY_ANNOT.sub(" ", raw_party or "").strip()
+    return " ".join(cleaned.split()) or raw_party
+
+
 def sanctions_screen(party: str, tool_context: ToolContext) -> dict:
-    """Screen one party against sanctions lists (STUB data until the screening adapter exists).
-    Returns the result with list version and date; then record it with record_check_result."""
-    r = adapters.lookup("sanctions", party=party)              # external-adapters LDU
-    return {"status": "ok", "party": party, "result": r["result"],
-            "list_version": r.get("list_version", "STUB"), "date": today()}
+    """Screen one party against the UK Sanctions List via external-adapters.
+    Returns the result with list version, matched target details (if any), and date; then record it with record_check_result."""
+    clean_party = _resolve_party_name(S(tool_context), party)
+    r = adapters.lookup("sanctions", party=clean_party)        # external-adapters LDU
+    out = {"status": "ok", "party": clean_party, "result": r["result"],
+           "list_version": r.get("list_version", "UNAVAILABLE"),
+           "provider": r.get("provider", "UK Sanctions List (FCDO/OFSI)"), "date": today()}
+    if r.get("matches"):
+        out["matches"] = r["matches"]
+    return out
 
 
 def adverse_media_search(party: str, tool_context: ToolContext) -> dict:
-    """Adverse media search for one party (STUB data until the adapter exists). Anything adverse is
-    a potential_match for human disposition."""
-    r = adapters.lookup("adverse_media", party=party)          # external-adapters LDU
-    return {"status": "ok", "party": party, "result": r["result"],
-            "sources_searched": r.get("sources_searched", ["STUB news index"]), "date": today()}
+    """Public adverse-media and disqualification search for one party via external-adapters.
+    Any adverse signal returns potential_match with source references for human disposition."""
+    clean_party = _resolve_party_name(S(tool_context), party)
+    r = adapters.lookup("adverse_media", party=clean_party)    # external-adapters LDU
+    out = {"status": "ok", "party": clean_party, "result": r["result"],
+           "sources_searched": r.get("sources_searched", []),
+           "provider": r.get("provider", "Public Adverse Media"), "date": today()}
+    if r.get("hits"):
+        out["hits"] = r["hits"]
+    return out
 
 
 def record_check_result(party: str, check: str, result: str, tool_used: str, evidence_ref: str,
                         tool_context: ToolContext, manual: bool = False, performed_by: str = "",
-                        scope: str = "", check_date: str = "") -> dict:
+                        scope: str = "", check_date: str = "", list_version: str = "") -> dict:
     """Record one check (REQ-033). check: kyc | aml | sanctions | idv | adverse_media | fca_regulatory.
     result: clear | potential_match | confirmed_match | unavailable | expired | idv_failed.
     Evidence is mandatory. A manual check also needs performed_by (REQ-035/092). A potential or
@@ -45,9 +64,10 @@ def record_check_result(party: str, check: str, result: str, tool_used: str, evi
         o = ch.outcome(result)
     except ValueError as e:
         return {"status": "error", "message": str(e)}
+    party = _resolve_party_name(st, party)
     rec = dict(party=party, check=check, result=o["outcome"], tool_used=tool_used, evidence_ref=evidence_ref,
                manual=bool(manual), performed_by=performed_by or tool_context.agent_name, scope=scope,
-               date=check_date or today(), list_version=None)
+               date=check_date or today(), list_version=list_version or None)
     if manual and (missing := ch.validate_manual({**rec, "performed_by": performed_by})):
         return {"status": "error", "message": "; ".join(missing)}
     append(st, "checks", rec, tool_context)

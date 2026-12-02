@@ -61,7 +61,7 @@ A meeting or call note SHALL require an author and a discussion date. An informa
 - **THEN** no new request is created and the response says it was already requested
 
 ### Requirement: Registry comparison
-The system SHALL compare the supplied entity details, directors and shareholdings with the Companies House record, and SHALL reconcile ownership to 100% within the policy tolerance. Each discrepancy SHALL be stored as unresolved. Only the case owner SHALL resolve one, as a human decision.
+The system SHALL retrieve the Companies House record with its authentic provider attribution and retrieval date, compare the supplied entity details, active directors and PSC/shareholder names with that record, and reconcile supplied ownership to 100% within the policy tolerance. Each discrepancy SHALL be stored as unresolved. Only the case owner SHALL resolve one, as a human decision.
 
 #### Scenario: Director missing from registry
 - **WHEN** the dealer lists a director who is absent from the registry record
@@ -71,16 +71,17 @@ The system SHALL compare the supplied entity details, directors and shareholding
 - **WHEN** the registry has no record for the number
 - **THEN** the lookup returns "unavailable" and asks for a manual alternative with evidence
 
+#### Scenario: Authentic registry provider recorded
+- **WHEN** a Companies House record is retrieved from the live adapter
+- **THEN** its provider is recorded from the adapter response (such as `"Companies House"`) with the retrieval date, without a hardcoded `"STUB"` suffix
+
 ### Requirement: Credit reference needs consent
-A credit-bureau search SHALL NOT be performed unless a consent information item is on file. A missing bureau result SHALL be reported as unavailable, with a manual alternative required.
+A credit-reference check SHALL NOT be performed unless a consent information item is on file. When consent is present, the check SHALL record the retrieved provider, retrieval date, and result (either commercial bureau data or public-registry credit indicators when configured). A missing or unconfigured result SHALL be reported as unavailable, with a manual alternative required.
 
 #### Scenario: No consent on file
 - **WHEN** a credit-reference lookup is attempted without a consent item
 - **THEN** it returns "blocked" and no search is performed
 
-### Requirement: External sources are stubbed
-Until real adapters exist, Companies House, the credit bureau, sanctions screening and adverse media SHALL be served from local stub data. Stubbed results SHALL be labelled as STUB.
-
-#### Scenario: Stub provider labelled
-- **WHEN** a Companies House record is retrieved
-- **THEN** its provider is recorded as "Companies House (STUB)"
+#### Scenario: Consent present and credit indicators returned
+- **WHEN** a consent item is on file and the credit-reference adapter returns a record
+- **THEN** the result is stored on the case with its authentic provider attribution and retrieval date

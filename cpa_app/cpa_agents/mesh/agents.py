@@ -50,8 +50,9 @@ def build(llm=None) -> dict:
     a["intake_classifier"] = specialist("intake_classifier", "cpa-intake-classifier", "intake_classifier",
                                         ("request_text",) + HEADER + ("checklist", "related_cases"), llm=llm)
     a["entity_structure"] = specialist("entity_structure", "cpa-entity-structure", "entity_structure",
-                                       ("request_text",) + HEADER + ("checklist", "parties", "registry_record",
-                                                                     "registry_discrepancies", "ownership"), llm=llm)
+                                       ("request_text",) + HEADER + ("checklist", "documents", "parties",
+                                                                     "registry_record", "registry_discrepancies",
+                                                                     "ownership"), llm=llm)
     a["document_ingestion"] = specialist("document_ingestion", "cpa-document-ingestion", "document_ingestion",
                                          ("request_text",) + HEADER + ("checklist", "documents", "info_items",
                                                                        "financial_statement_versions", "tieouts",
@@ -62,8 +63,9 @@ def build(llm=None) -> dict:
     dd_reads = HEADER + ("checklist", "parties", "checks", "hits_open", "cra_recorded_by")
     for sub, tools in (("sanctions", "dd_sanctions"), ("identity", "dd_identity"),
                        ("adverse_media", "dd_adverse_media")):
+        extra = ("info_items", "registry_record", "verifications", "registry_discrepancies") if sub == "identity" else ()
         a[f"dd_{sub}"] = specialist(f"dd_{sub}", "cpa-due-diligence-screening", tools,
-                                    dd_reads + (("info_items",) if sub == "identity" else ()),
+                                    dd_reads + extra,
                                     section=sub, llm=llm)
     a["dd_summary"] = specialist("dd_summary", "cpa-due-diligence-screening", "dd_summary", dd_reads,
                                  section="dd_summary", llm=llm)

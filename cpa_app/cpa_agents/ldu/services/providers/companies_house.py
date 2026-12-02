@@ -1,0 +1,200 @@
+"""UK Companies House Public Data API adapter (zero-cost REST API key)."""
+from __future__ import annotations
+
+import copy
+import hashlib
+import os
+import threading
+import time
+from typing import Any
+
+import httpx
+
+from ._http import COMPANY_TYPES, make_client, normalise_officer_name, parse_psc_ownership
+
+PROVIDER_NAME = "Companies House"
+DEFAULT_BASE_URL = "https://api.companieshouse.gov.uk"
+DEFAULT_CACHE_TTL = 300.0
+
+_LOCK = threading.Lock()
+_CACHE: dict[tuple[str, str], tuple[float, dict[str, Any]]] = {}
+
+
+def clear_cache() -> None:
+    with _LOCK:
+        _CACHE.clear()
+
+
+def _format_company_number(registered_number: str) -> str:
+    s = (registered_number or "").strip().upper()
+    if not s:
+        return ""
+    return s.zfill(8) if s.isdigit() and len(s) < 8 else s
+
+
+def _format_address(addr: dict[str, Any]) -> str | None:
+    if not addr:
+        return None
+    parts = [
+        addr.get("premises"),
+        addr.get("address_line_1"),
+        addr.get("address_line_2"),
+        addr.get("locality"),
+        addr.get("region"),
+        addr.get("postal_code"),
+        addr.get("country"),
+    ]
+    cleaned = [str(p).strip() for p in parts if p and str(p).strip()]
+    return ", ".join(cleaned) if cleaned else None
+
+
+def _map_legal_form(raw_type: str | None) -> str | None:
+    if not raw_type:
+        return None
+    key = raw_type.strip().lower()
+    return COMPANY_TYPES.get(key, raw_type.replace("-", " ").capitalize())
+
+
+def _psc_display_name(item: dict[str, Any]) -> tuple[str, bool]:
+    kind = (item.get("kind") or "").lower()
+    is_corp = "corporate" in kind or "legal-person" in kind
+    elems = item.get("name_elements") or {}
+    if not is_corp and elems.get("surname") and elems.get("forename"):
+        raw = f"{elems['surname']}, {elems['forename']} {elems.get('middle_name') or ''}".strip()
+        return normalise_officer_name(raw, corporate=False), False
+    return normalise_officer_name(item.get("name") or "", corporate=is_corp), is_corp
+
+
+def _get_optional_json(client: httpx.Client, url: str) -> dict[str, Any]:
+    try:
+        r = client.get(url)
+        if r.status_code == 200:
+            data = r.json()
+            return data if isinstance(data, dict) else {}
+        return {}
+    except (httpx.HTTPError, ValueError):
+        return {}
+
+
+def lookup(registered_number: str, *, transport: httpx.BaseTransport | None = None,
+           clock=time.monotonic) -> dict[str, Any]:
+    """Fetch and normalise the UK Companies House record for `registered_number`.
+    Returns `record: None` cleanly when unconfigured, unknown (404), or unreachable."""
+    num = _format_company_number(registered_number)
+    if not num:
+        return {"record": None, "provider": PROVIDER_NAME, "reason": "empty_registered_number"}
+
+    api_key = (os.getenv("COMPANIES_HOUSE_API_KEY") or "").strip()
+    if not api_key:
+        return {"record": None, "provider": PROVIDER_NAME, "reason": "api_key_unconfigured"}
+
+    ttl = float(os.getenv("CPA_CH_CACHE_TTL") or DEFAULT_CACHE_TTL)
+    cache_key = (hashlib.sha256(api_key.encode("utf-8")).hexdigest()[:12], num)
+    if transport is None and ttl > 0:
+        with _LOCK:
+            hit = _CACHE.get(cache_key)
+            if hit and (clock() - hit[0]) < ttl:
+                return copy.deepcopy(hit[1])
+
+    base = (os.getenv("COMPANIES_HOUSE_BASE_URL") or DEFAULT_BASE_URL).rstrip("/")
+    try:
+        with make_client(transport=transport, auth=(api_key, ""), headers={"Accept": "application/json"}) as client:
+            prof_resp = client.get(f"{base}/company/{num}")
+            if prof_resp.status_code == 404:
+                out = {"record": None, "provider": PROVIDER_NAME, "reason": "not_found"}
+                if transport is None and ttl > 0:
+                    with _LOCK:
+                        _CACHE[cache_key] = (clock(), copy.deepcopy(out))
+                return out
+            if prof_resp.status_code != 200:
+                return {"record": None, "provider": PROVIDER_NAME, "reason": f"http_{prof_resp.status_code}"}
+            profile = prof_resp.json()
+            if not isinstance(profile, dict) or not profile.get("company_name"):
+                return {"record": None, "provider": PROVIDER_NAME, "reason": "invalid_payload"}
+
+            officers_payload = _get_optional_json(client, f"{base}/company/{num}/officers?items_per_page=100")
+            psc_payload = _get_optional_json(
+                client, f"{base}/company/{num}/persons-with-significant-control?items_per_page=100"
+            )
+            charges_payload = _get_optional_json(client, f"{base}/company/{num}/charges?items_per_page=100")
+            insolvency_payload = _get_optional_json(client, f"{base}/company/{num}/insolvency")
+    except (httpx.HTTPError, ValueError):
+        return {"record": None, "provider": PROVIDER_NAME, "reason": "upstream_error"}
+
+    directors: list[str] = []
+    seen_directors: set[str] = set()
+    for item in officers_payload.get("items") or []:
+        if item.get("resigned_on"):
+            continue
+        role = (item.get("officer_role") or "").lower()
+        if "director" not in role:
+            continue
+        is_corp = "corporate" in role
+        name = normalise_officer_name(item.get("name") or "", corporate=is_corp)
+        if name and name.lower() not in seen_directors:
+            seen_directors.add(name.lower())
+            directors.append(name)
+
+    shareholders: list[dict[str, Any]] = []
+    seen_pscs: set[str] = set()
+    for item in psc_payload.get("items") or []:
+        if item.get("ceased_on") or item.get("ceased"):
+            continue
+        name, is_corp = _psc_display_name(item)
+        if not name or name.lower() in seen_pscs:
+            continue
+        seen_pscs.add(name.lower())
+        natures = [str(n) for n in (item.get("natures_of_control") or []) if n]
+        band_info = parse_psc_ownership(natures)
+        shareholders.append({
+            "name": name,
+            "pct": None,
+            "ownership_band": band_info["ownership_band"],
+            "pct_min": band_info["pct_min"],
+            "pct_max": band_info["pct_max"],
+            "natures_of_control": natures,
+            "corporate": is_corp,
+        })
+
+    charge_items = charges_payload.get("items") or []
+    charges_total = int(charges_payload.get("total_count") or len(charge_items))
+    charges_satisfied = int(
+        charges_payload.get("satisfied_count")
+        or sum(1 for c in charge_items if (c.get("status") or "").lower() in ("satisfied", "fully-satisfied"))
+    )
+    charges_part_satisfied = int(charges_payload.get("part_satisfied_count") or 0)
+    charges_outstanding = max(0, charges_total - charges_satisfied)
+
+    insolvency_cases = insolvency_payload.get("cases") or []
+    has_insolvency = bool(profile.get("has_insolvency_history") or insolvency_cases)
+
+    record: dict[str, Any] = {
+        "entity": {
+            "name": profile.get("company_name"),
+            "registered_number": profile.get("company_number") or num,
+            "registered_address": _format_address(profile.get("registered_office_address") or {}),
+            "legal_form": _map_legal_form(profile.get("type")),
+        },
+        "directors": directors,
+        "shareholders": shareholders,
+        "psc_only": True,
+        "status": profile.get("company_status") or "unknown",
+        "date_of_creation": profile.get("date_of_creation"),
+        "sic_codes": [str(c) for c in (profile.get("sic_codes") or [])],
+        "accounts_overdue": bool((profile.get("accounts") or {}).get("overdue")),
+        "confirmation_statement_overdue": bool((profile.get("confirmation_statement") or {}).get("overdue")),
+        "charges": {
+            "total": charges_total,
+            "outstanding": charges_outstanding,
+            "satisfied": charges_satisfied,
+            "part_satisfied": charges_part_satisfied,
+        },
+        "has_insolvency_history": has_insolvency,
+        "insolvency_cases": len(insolvency_cases),
+    }
+
+    result = {"record": record, "provider": PROVIDER_NAME}
+    if transport is None and ttl > 0:
+        with _LOCK:
+            _CACHE[cache_key] = (clock(), copy.deepcopy(result))
+    return result

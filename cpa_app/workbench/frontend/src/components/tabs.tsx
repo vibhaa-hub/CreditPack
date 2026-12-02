@@ -7,13 +7,19 @@ import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import ErrorIcon from "@mui/icons-material/Error";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
-import { api, fmtMoney, label, type CaseDetail } from "../api";
+import { api, fmtMoney, label, type CaseDetail, type RegisterLine } from "../api";
 import { useAct } from "../hooks";
 import { useNotify } from "../notify";
 import ActionDialog from "./ActionDialog";
 import { Empty, KV, Section } from "./bits";
 
 type P = { d: CaseDetail };
+type RegisterRow = RegisterLine & {
+  tool_used?: string | null;
+  list_version?: string | null;
+  evidence_ref?: string | null;
+  check_date?: string | null;
+};
 const statusColor = (s: string) => (s === "complete" ? "success" : s === "hold" || s === "halted" ? "error" : "warning");
 
 function Denied({ reason }: { reason?: string }) {
@@ -112,6 +118,69 @@ export function EvidenceTab({ d }: P) {
           {!(st.info_items ?? []).length && <Empty>None captured yet.</Empty>}
         </Section>
       </Grid>
+      <Grid size={12}>
+        <Section title="External registry & public credit indicators"
+          sub={st.registry_record?.retrieved ? `Checked ${st.registry_record.retrieved} via ${st.registry_record.provider ?? "Companies House"}` : "Populated when preparation agents query external-adapters"}>
+          {!st.registry_record && !(typeof st.credit_reference === "object" && st.credit_reference) ? <Empty>Not queried yet.</Empty> : (
+            <Stack spacing={1.5}>
+              {st.registry_record?.status === "not_found" && (
+                <Alert severity="error">
+                  Company <b>{st.registry_record.registered_number}</b> was <b>NOT FOUND</b> on {st.registry_record.provider ?? "Companies House"} ({st.registry_record.retrieved}). A blocking registry discrepancy has been raised for the case owner.
+                </Alert>
+              )}
+              {st.registry_record?.status === "unavailable" && (
+                <Alert severity="warning">
+                  {st.registry_record.provider ?? "Companies House"} lookup was <b>unavailable</b> ({st.registry_record.retrieved}) — manual verification with evidence is required (REQ-092).
+                </Alert>
+              )}
+              {st.registry_record?.entity && (
+                <Box sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
+                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mb: 0.5 }}>
+                    <Typography variant="body2" fontWeight={600}>{st.registry_record.entity.name}</Typography>
+                    <Chip size="small" label={`#${st.registry_record.entity.registered_number}`} variant="outlined" />
+                    <Chip size="small" color={st.registry_record.status === "active" ? "success" : "error"} label={String(st.registry_record.status ?? "unknown")} />
+                    {st.registry_record.entity.legal_form && <Chip size="small" label={String(st.registry_record.entity.legal_form)} variant="outlined" />}
+                  </Stack>
+                  {st.registry_record.entity.registered_address && (
+                    <Typography variant="caption" color="text.secondary" display="block">Registered office: {st.registry_record.entity.registered_address}</Typography>
+                  )}
+                  {Array.isArray(st.registry_record.directors) && st.registry_record.directors.length > 0 && (
+                    <Typography variant="caption" display="block" sx={{ mt: 0.5 }}>
+                      <b>Active directors on register ({st.registry_record.directors.length}):</b> {st.registry_record.directors.join(", ")}
+                    </Typography>
+                  )}
+                  {Array.isArray(st.registry_record.shareholders) && st.registry_record.shareholders.length > 0 && (
+                    <Typography variant="caption" display="block">
+                      <b>Active PSCs / shareholders on register:</b> {st.registry_record.shareholders.map((s: any) =>
+                        `${s.name}${s.ownership_band ? ` (${s.ownership_band})` : s.pct != null ? ` (${s.pct}%)` : ""}`).join(", ")}
+                    </Typography>
+                  )}
+                  {st.registry_record.charges && typeof st.registry_record.charges === "object" && (
+                    <Typography variant="caption" color="text.secondary" display="block">
+                      Charges: {st.registry_record.charges.total} total ({st.registry_record.charges.outstanding} outstanding, {st.registry_record.charges.satisfied} satisfied) · Insolvency history: {st.registry_record.has_insolvency_history ? "YES" : "none"}
+                    </Typography>
+                  )}
+                </Box>
+              )}
+              {typeof st.credit_reference === "object" && st.credit_reference !== null && (
+                <Box sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
+                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                    <Typography variant="body2" fontWeight={600}>Credit check:</Typography>
+                    <Typography variant="caption" color="text.secondary">{st.credit_reference.provider}</Typography>
+                    {typeof st.credit_reference.risk_band === "string" && (
+                      <Chip size="small" color={st.credit_reference.risk_band === "low_public_risk" ? "success" : st.credit_reference.risk_band === "elevated_public_risk" ? "warning" : "error"}
+                        label={st.credit_reference.risk_band.replace(/_/g, " ")} />
+                    )}
+                  </Stack>
+                  <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+                    Accounts overdue: {st.credit_reference.accounts_overdue ? "YES" : "no"} · Confirmation statement overdue: {st.credit_reference.confirmation_statement_overdue ? "YES" : "no"} · Outstanding charges: {st.credit_reference.charges_outstanding ?? "—"} · Retrieved: {st.credit_reference.retrieved ?? st.credit_reference.as_at}
+                  </Typography>
+                </Box>
+              )}
+            </Stack>
+          )}
+        </Section>
+      </Grid>
       <Grid size={{ xs: 12, md: 6 }}>
         <Section title="Parties">
           {(st.parties ?? []).length === 0 ? <Empty>None recorded.</Empty> : (
@@ -121,8 +190,15 @@ export function EvidenceTab({ d }: P) {
         </Section>
       </Grid>
       <Grid size={{ xs: 12, md: 6 }}>
-        <Section title="Registry discrepancies" sub={st.registry_record?.retrieved ? `Companies House record retrieved ${st.registry_record.retrieved}` : undefined}>
-          {(st.registry_discrepancies ?? []).length === 0 ? <Empty>None.</Empty> : (
+        <Section title="Registry discrepancies"
+          sub={st.registry_record?.status === "not_found" ? `Company NOT FOUND on ${st.registry_record.provider ?? "Companies House"} (${st.registry_record.retrieved})`
+            : st.registry_record?.status === "unavailable" ? `${st.registry_record.provider ?? "Companies House"} unavailable (${st.registry_record.retrieved})`
+            : st.registry_record?.retrieved ? `${st.registry_record.provider ?? "Companies House"} record retrieved ${st.registry_record.retrieved}` : undefined}>
+          {(st.registry_discrepancies ?? []).length === 0 ? (
+            st.registry_record?.status === "unavailable"
+              ? <Alert severity="warning">Registry comparison could not run because the registry lookup was unavailable.</Alert>
+              : <Empty>None.</Empty>
+          ) : (
             <Stack spacing={1.5}>{st.registry_discrepancies.map((x: any, i: number) => (
               <Box key={i}>
                 <Typography variant="body2"><b>{x.field}</b>: {x.issue} — supplied <i>{x.supplied ?? "—"}</i>, registry <i>{x.registry ?? "—"}</i></Typography>
@@ -166,11 +242,23 @@ export function ChecksTab({ d }: P) {
         <Section title="Check register" sub="Every mandatory party × check from the DT-1 checklist">
           {!d.gate ? <Empty>Run preparation first.</Empty> : (
             <TableContainer><Table size="small">
-              <TableHead><TableRow><TableCell>Party</TableCell><TableCell>Check</TableCell><TableCell>Status</TableCell><TableCell>Reason</TableCell></TableRow></TableHead>
-              <TableBody>{d.gate.check_register.map((c, i) => (
+              <TableHead><TableRow><TableCell>Party</TableCell><TableCell>Check</TableCell><TableCell>Status</TableCell><TableCell>Reason / Evidence</TableCell></TableRow></TableHead>
+              <TableBody>{(d.gate.check_register as RegisterRow[]).map((c, i) => (
                 <TableRow key={i}><TableCell>{c.party}</TableCell><TableCell>{c.check}</TableCell>
-                  <TableCell><Chip size="small" color={statusColor(c.status)} label={c.status + (c.manual ? " · manual" : "")} /></TableCell>
-                  <TableCell><Typography variant="caption">{c.reason}</Typography></TableCell></TableRow>))}</TableBody>
+                  <TableCell>
+                    <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap" useFlexGap>
+                      <Chip size="small" color={statusColor(c.status)} label={c.status + (c.manual ? " · manual" : "")} />
+                      {c.list_version && <Chip size="small" variant="outlined" label={String(c.list_version)} />}
+                    </Stack>
+                  </TableCell>
+                  <TableCell>
+                    {c.reason && <Typography variant="caption" display="block">{c.reason}</Typography>}
+                    {(c.tool_used || c.evidence_ref) && (
+                      <Typography variant="caption" color="text.secondary" display="block">
+                        {c.tool_used ? String(c.tool_used) : ""}{c.evidence_ref ? ` — ${String(c.evidence_ref)}` : ""}
+                      </Typography>
+                    )}
+                  </TableCell></TableRow>))}</TableBody>
             </Table></TableContainer>)}
         </Section>
       </Grid>
@@ -453,7 +541,7 @@ export function CreditTab({ d }: P) {
       <Grid size={{ xs: 12, md: 5 }}>
         <Section title="Credit outcome" sub="Recorded only by a Credit Underwriter, from Credit's own assessment">
           {st.credit_outcome ? (<Stack spacing={1}>
-              <Alert severity={st.credit_outcome === "declined" ? "error" : "success"}><b>{st.credit_outcome}</b> — {st.outcome_recorded_by}, {st.outcome_date}{st.credit_reference ? `, ref ${st.credit_reference}` : ""}</Alert>
+              <Alert severity={st.credit_outcome === "declined" ? "error" : "success"}><b>{st.credit_outcome}</b> — {st.outcome_recorded_by}, {st.outcome_date}{typeof st.credit_reference === "string" && st.credit_reference ? `, ref ${st.credit_reference}` : ""}</Alert>
               {(st.conditions ?? []).map((c: string, i: number) => <Typography key={i} variant="body2">Condition: {c}</Typography>)}</Stack>)
             : p.record_outcome?.allowed && st.submitted ? (
               <ActionDialog button="Record outcome" title="Record Credit outcome" submitLabel="Record outcome"

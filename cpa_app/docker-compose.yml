@@ -30,6 +30,10 @@ x-ldu: &ldu
     GOOGLE_GENAI_USE_VERTEXAI: ${GOOGLE_GENAI_USE_VERTEXAI:-FALSE}
     MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
     CPA_WORKBENCH_SECRET: ${CPA_WORKBENCH_SECRET:-}
+    COMPANIES_HOUSE_API_KEY: ${COMPANIES_HOUSE_API_KEY:-}
+    UK_SANCTIONS_URL: ${UK_SANCTIONS_URL:-https://sanctionslist.fcdo.gov.uk/docs/UK-Sanctions-List.xml}
+    UK_SANCTIONS_REFRESH_HOURS: ${UK_SANCTIONS_REFRESH_HOURS:-24}
+    CPA_CREDIT_REFERENCE_MODE: ${CPA_CREDIT_REFERENCE_MODE:-public_proxy}
   depends_on: &deps
     init:
       condition: service_completed_successfully
@@ -86,6 +90,8 @@ services:
   external-adapters:
     <<: *ldu
     command: ["run", "external-adapters"]
+    volumes:
+      - ./cpa_agents/.adk/cache:/app/cpa_agents/.adk/cache
 
   # ---- worker LDU ----
   case-orchestrator:

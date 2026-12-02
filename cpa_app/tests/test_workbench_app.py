@@ -260,7 +260,7 @@ def test_samples_list_and_open(app):
     am = login(app, "jsmith")
     samples = am.get("/api/samples").json()["samples"]
     names = [s["name"] for s in samples]
-    assert "01-acme-motors-increase" in names and "02-brightway-cars-new-dealer" in names
+    assert {"01-acme-motors-increase", "02-brightway-cars-new-dealer", "03-vertu-motors-live-demo"} <= set(names)
     acme = next(s for s in samples if s["name"] == "01-acme-motors-increase")
     assert "application_form.docx" in acme["documents"] and "request.txt" not in acme["documents"]
     bright = next(s for s in samples if s["name"].startswith("02"))

@@ -50,6 +50,12 @@ def fake_ctx(session_id="sess-1", agent="test_agent", state=None):
     return SimpleNamespace(state=state, session=SimpleNamespace(id=session_id), agent_name=agent)
 
 
+@pytest.fixture(autouse=True)
+def offline_external_adapters(monkeypatch):
+    """Keep all unit, mesh, and distributed tests fast and 100% offline."""
+    monkeypatch.setenv("CPA_ADAPTERS_FACTORY", "fakes:offline_providers()")
+
+
 @pytest.fixture
 def ctx():
     return fake_ctx()

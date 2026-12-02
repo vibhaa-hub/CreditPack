@@ -1,52 +1,56 @@
 """external-adapters LDU (DU-03/04/11, design D8): every call to an external data source goes
-through here, with a per-provider rate limit. Today each provider is a STUB backed by
-cpa_agents/stubs/*.json; a real adapter replaces one function here, nowhere else.
+through here, with a per-provider rate limit. Delegates each provider to `providers/*` across both
+single-process (`start.ps1`) and distributed (`docker compose`) modes.
 
-  CPA_ADAPTER_<PROVIDER>_RATE   requests per second for one provider (default 10). Requests over
-                                the limit wait for a token instead of reaching the provider."""
+  CPA_ADAPTER_<PROVIDER>_RATE   requests per second for one provider (defaults in DEFAULT_RATES).
+                                Requests over the limit wait for a token instead of reaching the provider."""
 import asyncio
-import json
+import importlib
 import os
 import threading
 import time
-from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
 from ..config import distributed
-
-STUBS = Path(__file__).resolve().parents[2] / "stubs"
-
-
-def _stub(name: str) -> dict:
-    p = STUBS / f"{name}.json"
-    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+from .providers import adverse_media as _adverse_media
+from .providers import companies_house as _companies_house
+from .providers import credit_reference as _credit_reference
+from .providers import uk_sanctions as _uk_sanctions
 
 
-# ---------- providers (STUB implementations) ----------
+# ---------- live providers ----------
 def companies_house(registered_number: str) -> dict:
-    return {"record": _stub("companies_house").get(registered_number), "stub": True}
+    return _companies_house.lookup(registered_number)
 
 
 def sanctions(party: str) -> dict:
-    data = _stub("screening")
-    return {"result": data.get("sanctions", {}).get(party.strip().upper(), "clear"),
-            "list_version": data.get("sanctions_list_version", "STUB"), "stub": True}
+    return _uk_sanctions.lookup(party)
 
 
 def adverse_media(party: str) -> dict:
-    data = _stub("screening")
-    return {"result": data.get("adverse_media", {}).get(party.strip().upper(), "clear"),
-            "sources_searched": ["STUB news index"], "stub": True}
+    return _adverse_media.lookup(party)
 
 
 def credit_reference(registered_number: str) -> dict:
-    return {"record": _stub("screening").get("credit_reference", {}).get(registered_number or ""), "stub": True}
+    return _credit_reference.lookup(registered_number)
 
 
-PROVIDERS = {"companies_house": companies_house, "sanctions": sanctions, "adverse_media": adverse_media,
-             "credit_reference": credit_reference}
+LIVE_PROVIDERS = {
+    "companies_house": companies_house,
+    "sanctions": sanctions,
+    "adverse_media": adverse_media,
+    "credit_reference": credit_reference,
+}
+PROVIDERS = dict(LIVE_PROVIDERS)
+
+DEFAULT_RATES = {
+    "companies_house": 2.0,
+    "sanctions": 10.0,
+    "adverse_media": 2.0,
+    "credit_reference": 2.0,
+}
 
 
 # ---------- per-provider rate limit ----------
@@ -87,22 +91,35 @@ BUCKETS: dict[str, TokenBucket] = {}
 
 def bucket(provider: str) -> TokenBucket:
     if provider not in BUCKETS:
-        BUCKETS[provider] = TokenBucket(float(os.getenv(f"CPA_ADAPTER_{provider.upper()}_RATE", "10")))
+        default_rate = DEFAULT_RATES.get(provider, 10.0)
+        BUCKETS[provider] = TokenBucket(float(os.getenv(f"CPA_ADAPTER_{provider.upper()}_RATE", str(default_rate))))
     return BUCKETS[provider]
 
 
+def _active_providers() -> dict:
+    spec = (os.getenv("CPA_ADAPTERS_FACTORY") or "").strip()
+    if not spec:
+        return PROVIDERS
+    mod_name, attr = spec.split(":", 1)
+    mod = importlib.import_module(mod_name)
+    fn = getattr(mod, attr[:-2]) if attr.endswith("()") else getattr(mod, attr)
+    return fn() if attr.endswith("()") else fn
+
+
 def _check(provider: str):
-    if provider not in PROVIDERS:
+    if provider not in _active_providers():
         raise KeyError(f"unknown provider {provider}")
 
 
 # ---------- client ----------
 def lookup(provider: str, **params) -> dict:
     """Client: one external lookup through the external-adapters LDU."""
-    _check(provider)
+    provs = _active_providers()
+    if provider not in provs:
+        raise KeyError(f"unknown provider {provider}")
     if not distributed():
         bucket(provider).acquire()
-        return PROVIDERS[provider](**params)
+        return provs[provider](**params)
     from . import client
     r = client("external-adapters").post(f"/lookup/{provider}", json=params)
     r.raise_for_status()
@@ -114,13 +131,14 @@ def create_service() -> FastAPI:
 
     @app.get("/health")
     def health():
-        return {"ldu": "external-adapters", "ok": True, "providers": sorted(PROVIDERS)}
+        return {"ldu": "external-adapters", "ok": True, "providers": sorted(_active_providers())}
 
     @app.post("/lookup/{provider}")
     async def lookup_endpoint(provider: str, params: dict):
-        if provider not in PROVIDERS:
+        provs = _active_providers()
+        if provider not in provs:
             return JSONResponse({"error": f"unknown provider {provider}"}, status_code=404)
         await bucket(provider).acquire_async()
-        return PROVIDERS[provider](**params)
+        return provs[provider](**params)
 
     return app

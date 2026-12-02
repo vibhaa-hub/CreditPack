@@ -57,11 +57,38 @@ def reconcile_ownership(shareholders: list[dict], policy: Policy) -> dict:
             "issues": issues, "policy_version": policy.version}
 
 
+def compare_psc_bands(supplied: list[dict], registry: list[dict]) -> list[dict]:
+    """When registry shareholders carry Companies House PSC ownership bands (pct_min/pct_max), flag
+    any matched supplied shareholder whose declared percentage falls outside the statutory band."""
+    reg_by_name = {norm_name(r.get("name", "")): r for r in (registry or []) if r.get("name")}
+    out = []
+    for s in supplied or []:
+        name, pct = s.get("name"), s.get("pct")
+        if not name or pct is None:
+            continue
+        reg = reg_by_name.get(norm_name(name))
+        if not reg:
+            continue
+        lo, hi = reg.get("pct_min"), reg.get("pct_max")
+        if lo is not None and hi is not None:
+            val = float(pct)
+            if val < float(lo) - 1e-6 or val > float(hi) + 1e-6:
+                band = reg.get("ownership_band") or f"{lo}-{hi}%"
+                out.append({
+                    "field": "shareholder_pct",
+                    "supplied": f"{name} ({val:g}%)",
+                    "registry": f"{reg['name']} ({band})",
+                    "issue": "outside PSC ownership band",
+                })
+    return out
+
+
 def compare_all(supplied: dict, registry: dict, policy: Policy) -> dict:
-    """Full comparison: entity fields, directors, shareholders, ownership percentages."""
+    """Full comparison: entity fields, directors, shareholders, PSC bands, ownership percentages."""
     disc = compare_entity(supplied.get("entity", {}), registry.get("entity", {}))
     disc += compare_people("director", supplied.get("directors", []), registry.get("directors", []))
     disc += compare_people("shareholder", [s["name"] for s in supplied.get("shareholders", [])],
                            [s["name"] for s in registry.get("shareholders", [])])
+    disc += compare_psc_bands(supplied.get("shareholders", []), registry.get("shareholders", []))
     own = reconcile_ownership(supplied.get("shareholders", []), policy)
     return {"discrepancies": disc, "ownership": own, "matches": not disc and own["reconciled"]}
