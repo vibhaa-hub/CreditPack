@@ -5,9 +5,9 @@ from cpa_agents.rules.policy import from_dict
 
 POL = from_dict({"version": "t", "validity_days": {"sanctions_screening": 90, "idv_result": 365, "adverse_media": 90}})
 STATE = {"dealer_name": "Acme Motors Ltd",
-         "parties": [{"name": "A. Director", "role": "director", "individual": True},
-                     {"name": "Acme Holdings Ltd", "role": "shareholder", "individual": False},
-                     {"name": "a. director", "role": "shareholder"}]}          # same person, deduplicated
+         "parties": [{"party_id": "P-1", "name": "A. Director", "roles": ["director", "shareholder"], "individual": True},
+                     {"party_id": "P-2", "name": "Acme Holdings Ltd", "roles": ["shareholder"], "individual": False}]}
+DIRECTOR = {"party_id": "P-1", "name": "A. Director", "role": "director", "individual": True}
 
 
 @pytest.mark.parametrize("result,effect,hit,halt", [
@@ -30,18 +30,33 @@ def test_aliases_and_unknown_outcome():
         ch.outcome("probably fine")
 
 
-def test_parties_include_entity_and_dedupe():
+def test_parties_include_entity_one_entry_per_party_id():
     ps = ch.parties_from_state(STATE)
-    assert [p["name"] for p in ps] == ["Acme Motors Ltd", "A. Director", "Acme Holdings Ltd"]
-    assert [p["individual"] for p in ps] == [False, True, False]
+    assert [(p["party_id"], p["name"]) for p in ps] == [("P-0", "Acme Motors Ltd"), ("P-1", "A. Director"),
+                                                        ("P-2", "Acme Holdings Ltd")]
+    assert [p["individual"] for p in ps] == [False, True, False] and ps[1]["role"] == "director, shareholder"
+
+
+def test_namesakes_get_separate_lines_and_results_never_cross():
+    st = {"dealer_name": "Acme Motors Ltd",
+          "parties": [{"party_id": "P-1", "name": "John Smith", "roles": ["director"], "individual": True},
+                      {"party_id": "P-2", "name": "John Smith", "roles": ["director"], "individual": True}]}
+    reg = ch.mandatory_register({"checks": "R", "media": "N/A", "cra": "N/A"}, ch.parties_from_state(st))
+    assert {r["item"] for r in reg if r["party"] == "John Smith"} ==         {f"{p}/{c}" for p in ("P-1", "P-2") for c in ("kyc", "aml", "sanctions", "idv")}
+    recs = [{"party_id": "P-1", "check": "kyc", "result": "clear", "date": "2026-10-20"},
+            {"party": "John Smith", "check": "aml", "result": "clear", "date": "2026-10-20"}]   # name-keyed: ignored
+    hits = [{"party_id": "P-1", "check": "sanctions"}]
+    by = {r["item"]: r for r in ch.register_status(reg, recs, hits, "2026-10-23", POL, True)}
+    assert by["P-1/kyc"]["status"] == "complete" and by["P-2/kyc"]["status"] == "outstanding"
+    assert by["P-1/aml"]["status"] == by["P-2/aml"]["status"] == "outstanding"
+    assert by["P-2/kyc"]["reason"] == "kyc not performed for John Smith (P-2)"
 
 
 def test_register_new_dealer_relationship():
     reg = ch.mandatory_register({"checks": "R", "media": "R", "cra": "R"}, ch.parties_from_state(STATE))
-    by = {(r["party"], r["check"]) for r in reg}
-    assert ("A. Director", "idv") in by and ("Acme Motors Ltd", "idv") not in by     # ID&V only individuals
-    assert all((p, c) in by for p in ("Acme Motors Ltd", "A. Director", "Acme Holdings Ltd")
-               for c in ("kyc", "aml", "sanctions", "adverse_media"))
+    by = {(r["party_id"], r["check"]) for r in reg}
+    assert ("P-1", "idv") in by and ("P-0", "idv") not in by                          # ID&V only individuals
+    assert all((p, c) in by for p in ("P-0", "P-1", "P-2") for c in ("kyc", "aml", "sanctions", "adverse_media"))
     assert ("relationship", "cra") in by and len(reg) == 3 * 4 + 1 + 1
 
 
@@ -52,27 +67,26 @@ def test_register_director_change_and_none():
 
 
 def _status(records, hits=(), cra=True):
-    reg = ch.mandatory_register({"checks": "R", "media": "N/A", "cra": "R"},
-                                [{"name": "A. Director", "role": "director", "individual": True}])
+    reg = ch.mandatory_register({"checks": "R", "media": "N/A", "cra": "R"}, [DIRECTOR])
     return {(s["check"]): s for s in ch.register_status(reg, records, list(hits), "2026-10-23", POL, cra)}
 
 
 def test_status_outstanding_complete_reperform_hold_open():
-    recs = [{"party": "A. Director", "check": "kyc", "result": "clear", "date": "2026-10-20"},
-            {"party": "A. Director", "check": "sanctions", "result": "clear", "date": "2026-05-01"},
-            {"party": "A. Director", "check": "idv", "result": "idv_failed", "date": "2026-10-20"}]
+    recs = [{"party_id": "P-1", "check": "kyc", "result": "clear", "date": "2026-10-20"},
+            {"party_id": "P-1", "check": "sanctions", "result": "clear", "date": "2026-05-01"},
+            {"party_id": "P-1", "check": "idv", "result": "idv_failed", "date": "2026-10-20"}]
     s = _status(recs)
     assert s["kyc"]["status"] == "complete"
     assert s["aml"]["status"] == "outstanding"
     assert s["sanctions"]["status"] == "reperform" and "Re-screen" in s["sanctions"]["reason"]
     assert s["idv"]["status"] == "open" and "alternative evidence" in s["idv"]["reason"]
-    held = _status([{"party": "A. Director", "check": "kyc", "result": "potential_match", "date": "2026-10-20"}],
-                   hits=[{"party": "A. Director", "check": "kyc"}])
+    held = _status([{"party_id": "P-1", "check": "kyc", "result": "potential_match", "date": "2026-10-20"}],
+                   hits=[{"party_id": "P-1", "check": "kyc"}])
     assert held["kyc"]["status"] == "hold"
 
 
 def test_manual_alternative_needs_evidence_and_counts_when_complete():
-    bare = {"party": "A. Director", "check": "aml", "result": "unavailable", "date": "2026-10-20", "manual": True}
+    bare = {"party_id": "P-1", "check": "aml", "result": "unavailable", "date": "2026-10-20", "manual": True}
     assert ch.validate_manual(bare) == ["manual check missing performed_by", "manual check missing evidence_ref",
                                         "manual check missing tool_used"]
     assert _status([bare])["aml"]["status"] == "open"

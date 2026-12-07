@@ -14,12 +14,12 @@ READY = {
     "dealer_name": "Acme Motors Ltd",
     "checklist": {"entity": "R", "parties": "R", "checks": "R", "cra": "R", "media": "R",
                   "financial": "R", "security": "R", "request": "R"},
-    "parties": [{"name": "A. Director", "role": "director", "individual": True}],
+    "parties": [{"party_id": "P-1", "name": "A. Director", "roles": ["director"], "individual": True}],
     "info_items": [{"info_class": c, "as_at": "2026-11-03"} for c in
                    ("entity", "director", "shareholder", "financial", "security", "consent", "data_protection")],
-    "checks": [{"party": p, "check": c, "result": "clear", "date": "2026-11-10"}
-               for p in ("Acme Motors Ltd", "A. Director") for c in ("kyc", "aml", "sanctions", "adverse_media")]
-              + [{"party": "A. Director", "check": "idv", "result": "clear", "date": "2026-11-10"}],
+    "checks": [{"party_id": p, "check": c, "result": "clear", "date": "2026-11-10"}
+               for p in ("P-0", "P-1") for c in ("kyc", "aml", "sanctions", "adverse_media")]
+              + [{"party_id": "P-1", "check": "idv", "result": "clear", "date": "2026-11-10"}],
     "cra_recorded_by": "analyst-7",
     "sections": {"business_background": SEC("Acme is a franchise dealer."),
                  "management_assessment": SEC("Management is experienced."),
@@ -73,25 +73,26 @@ def test_r1_preparer_cannot_authorise_pricing():
 def test_r2_outstanding_check_and_cra():
     r = _eval(checks=READY["checks"][1:], cra_recorded_by=None)
     assert r["deciding_rule"] == "R2" and {"R2"} == _rules(r)
-    assert any("Acme Motors Ltd/kyc" == g.get("item") for g in r["gaps"])
+    assert any("P-0/kyc" == g.get("item") and "Acme Motors Ltd (P-0)" in g["reason"] for g in r["gaps"])
     assert any("CRA" in g["reason"] for g in r["gaps"])
 
 
 def test_r2_party_added_late_must_be_screened():
-    parties = READY["parties"] + [{"name": "New Shareholder Ltd", "role": "shareholder"}]
+    parties = READY["parties"] + [{"party_id": "P-2", "name": "New Shareholder Ltd", "roles": ["shareholder"]}]
     r = _eval(parties=parties)
-    assert any(g.get("item") == "New Shareholder Ltd/sanctions" for g in r["gaps"])
+    assert any(g.get("item") == "P-2/sanctions" for g in r["gaps"])
 
 
 def test_r2_authorised_exception_releases_item():
-    exc = [{"rule": "R2", "item": "Acme Motors Ltd/kyc", "approved_by": "head-of-onboarding", "reason": "group KYC on file"}]
+    exc = [{"rule": "R2", "item": "P-0/kyc", "approved_by": "head-of-onboarding", "reason": "group KYC on file"}]
     r = _eval(checks=READY["checks"][1:], exceptions=exc)
     assert r["result"] == "ADVISORY" and any("exception" in a["reason"] for a in r["advisories"])
 
 
 def test_r3_undispositioned_hit_and_halt():
-    r = _eval(hits_open=[{"party": "A. Director", "check": "sanctions", "result": "potential_match"}])
-    assert "R3" in _rules(r)
+    r = _eval(hits_open=[{"party_id": "P-1", "party_name": "A. Director", "check": "sanctions",
+                          "result": "potential_match"}])
+    assert "R3" in _rules(r) and "A. Director (P-1)/sanctions" in r["gaps"][0]["reason"]
     assert any("halted" in g["reason"] for g in _eval(case_halted=True)["gaps"])
 
 
@@ -168,7 +169,7 @@ def test_r7_advisory_only_may_proceed():
 
 
 def test_first_block_rule_wins_and_all_gaps_listed():
-    r = _eval(lending_request=None, hits_open=[{"party": "A. Director", "check": "kyc"}])
+    r = _eval(lending_request=None, hits_open=[{"party_id": "P-1", "check": "kyc"}])
     assert r["deciding_rule"] == "R1" and {"R1", "R3"} <= _rules(r)
 
 
@@ -224,3 +225,28 @@ def test_credit_reference_validity_unset_is_advisory():
     r = evaluate(copy.deepcopy(READY), from_dict(data), AS_AT)
     assert r["result"] == "ADVISORY"
     assert any(a["reason"].startswith("cannot confirm credit reference result dated 2026-11-01") for a in r["advisories"])
+
+
+def test_r1_unresolved_possible_duplicate_blocks_until_owner_resolves():
+    smith = lambda pid: {"party_id": pid, "name": "John Smith", "roles": ["director"], "individual": True}
+    parties = READY["parties"] + [smith("P-2"), smith("P-3")]
+    checks = READY["checks"] + [{"party_id": p, "check": c, "result": "clear", "date": "2026-11-10"}
+                                for p in ("P-2", "P-3") for c in ("kyc", "aml", "sanctions", "adverse_media", "idv")]
+    dup = {"id": "D-1", "party_ids": ["P-2", "P-3"], "name": "John Smith", "resolved_by": None}
+    r = _eval(parties=parties, checks=checks, possible_duplicates=[dup])
+    assert r["deciding_rule"] == "R1"
+    g = next(g for g in r["gaps"] if g.get("item") == "D-1")
+    assert g["reason"] == "possible duplicate party: P-2 and P-3 share the name John Smith" and "merge" in g["action"]
+    resolved = {**dup, "resolved_by": "Jane Smith", "outcome": "distinct", "reason": "different DOBs on passports"}
+    assert _eval(parties=parties, checks=checks, possible_duplicates=[resolved])["result"] == "PASS"
+
+
+def test_exception_is_per_party_id_not_per_name():
+    smith = lambda pid: {"party_id": pid, "name": "John Smith", "roles": ["director"], "individual": True}
+    parties = READY["parties"] + [smith("P-2"), smith("P-3")]
+    checks = READY["checks"] + [{"party_id": p, "check": c, "result": "clear", "date": "2026-11-10"}
+                                for p in ("P-2", "P-3") for c in ("aml", "sanctions", "adverse_media", "idv")]
+    exc = [{"rule": "R2", "item": "P-2/kyc", "approved_by": "head-of-onboarding", "reason": "group KYC"}]
+    r = _eval(parties=parties, checks=checks, exceptions=exc)
+    assert [g["item"] for g in r["gaps"] if g["rule"] == "R2"] == ["P-3/kyc"]
+    assert any(a["rule"] == "R2" and "P-2/kyc" in a["reason"] for a in r["advisories"])

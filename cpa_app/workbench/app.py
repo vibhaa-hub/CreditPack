@@ -16,6 +16,7 @@ from itsdangerous import BadSignature, SignatureExpired, TimestampSigner
 from starlette.datastructures import UploadFile   # what request.form() returns (FastAPI subclasses it)
 
 from cpa_agents.rules import reconcile
+from cpa_agents.rules.parties import party_list
 from cpa_agents.rules.gate import evaluate
 from cpa_agents.rules.policy import load_policy
 from cpa_agents.files import LocalFileStore, get_file_store, safe_name
@@ -353,6 +354,8 @@ def create_app(workflows: dict | None = None, sessions=None, secret: str | None 
             pre[f"hit:{i}"] = prereq_hash(prerequisites("disposition_hit", st, idx=i))
         for i, _ in enumerate(st.get("registry_discrepancies") or []):
             pre[f"disc:{i}"] = prereq_hash(prerequisites("resolve_discrepancy", st, idx=i))
+        for i, _ in enumerate(st.get("possible_duplicates") or []):
+            pre[f"dup:{i}"] = prereq_hash(prerequisites("resolve_duplicate_party", st, idx=i))
         for name in st.get("sections") or {}:
             pre[f"sec:{name}"] = prereq_hash(prerequisites("review_section", st, section=name))
         recon = reconcile.run(st, load_policy())
@@ -372,6 +375,7 @@ def create_app(workflows: dict | None = None, sessions=None, secret: str | None 
                     diffs[n] = store.section_diff(case_id, n, v[-2]["version"], v[-1]["version"])
         hidden = {"request_text"}            # sent separately below
         return {"sid": sid, "state": {k: v for k, v in st.items() if not k.startswith("wb_") and k not in hidden},
+                "parties": party_list(st),
                 "request_text": st.get("request_text"), "owner": st.get("owner") or st.get("wb_owner"),
                 "gate": gate and {k: gate[k] for k in ("result", "deciding_rule", "gaps", "advisories", "completeness",
                                                         "mandatory_items", "check_register", "policy_version",

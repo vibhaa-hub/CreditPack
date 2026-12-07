@@ -30,14 +30,28 @@ def test_one_case_per_session(case):
 
 # ---------- entity ----------
 def test_registry_comparison_matches_stub_and_flags_differences(case):
-    t.record_party("A. Director", "director", case, source="application form")
-    t.record_party("A. Director", "shareholder", case, ownership_pct=100, source="application form")
+    r = t.record_party("A. Director", "director", case, source="application form", dob="1975-06")
+    assert r["party_id"] == "P-1" and r["action"] == "created"
+    r = t.record_party("A. Director", "shareholder", case, party_id="P-1", ownership_pct=100, source="application form")
+    assert r["party_id"] == "P-1" and r["action"] == "updated"
+    assert case.state["parties"][0]["roles"] == ["director", "shareholder"]
     assert t.companies_house_lookup("01234567", case)["status"] == "ok"
     r = t.compare_with_registry(case)
     assert r["matches"] and case.state["registry_discrepancies"] == []
+    assert case.state["parties"][0]["ch_officer_id"] == "CH-OF-1001"       # link by name + DOB kept on the party
     t.record_party("B. Unknown", "director", case, source="application form")
     r = t.compare_with_registry(case)
-    assert r["discrepancies"][0]["supplied"] == "B. Unknown" and case.state["registry_discrepancies"][0]["resolved_by"] is None
+    d = case.state["registry_discrepancies"][0]
+    assert d["supplied"] == "B. Unknown" and d["party_id"] == "P-2" and d["resolved_by"] is None
+
+
+def test_registry_name_only_match_needs_the_owner(case):
+    t.record_party("A. Director", "director", case, source="application form")
+    t.companies_house_lookup("01234567", case)
+    t.compare_with_registry(case)
+    issues = [d["issue"] for d in case.state["registry_discrepancies"]]
+    assert any(i.startswith("identity matched on name only") for i in issues)
+    assert not case.state["parties"][0].get("ch_officer_id")
 
 
 def test_unknown_registry_number_is_unavailable(case):
@@ -49,6 +63,49 @@ def test_party_needs_source_and_corporate_shareholder_note(case):
     assert t.record_party("X", "director", case)["status"] == "error"
     r = t.record_party("Acme Holdings Ltd", "shareholder", case, ownership_pct=40, source="form")
     assert "beneficial owners" in r["note"] and case.state["parties"][0]["individual"] is False
+
+
+def test_namesakes_are_separate_parties(case):
+    assert t.record_party("John Smith", "director", case, source="form", dob="1958-04")["party_id"] == "P-1"
+    r = t.record_party("John Smith", "director", case, source="form", dob="1989-11")
+    assert r["party_id"] == "P-2" and "possible_duplicate_of" not in r
+    assert not case.state.get("possible_duplicates")
+    r = t.record_party("John Smith", "shareholder", case, source="form")       # nothing tells it apart
+    assert r["party_id"] == "P-3" and r["possible_duplicate_of"] == ["P-1", "P-2"]
+    dups = case.state["possible_duplicates"]
+    assert [(d["party_ids"], d["resolved_by"]) for d in dups] == [(["P-1", "P-3"], None), (["P-2", "P-3"], None)]
+    assert t.record_party("John Smith", "director", case, source="form", dob="1958-04")["party_id"] == "P-1"
+
+
+def test_conflicting_update_and_unknown_party_refused(case):
+    t.record_party("John Smith", "director", case, source="form", dob="1958-04")
+    r = t.record_party("John Smith", "shareholder", case, source="form", party_id="P-1", dob="1960-02")
+    assert r["status"] == "error" and "1958-04 vs 1960-02" in r["message"]
+    r = t.record_party("John Smith", "shareholder", case, source="form", party_id="P-9")
+    assert r["status"] == "error" and [p["party_id"] for p in r["parties"]] == ["P-0", "P-1"]
+
+
+def test_officer_id_only_from_a_confirmed_registry_link(case):
+    """record_party takes dealer-supplied data only: an officer ID copied from the registry would make
+    the registry comparison circular, so only compare_with_registry sets it (design D10)."""
+    with pytest.raises(TypeError):
+        t.record_party("A. Director", "director", case, source="Companies House", ch_officer_id="CH-OF-1001")
+    t.record_party("A. Director", "director", case, source="application form", dob="1975-06")
+    assert "ch_officer_id" not in case.state["parties"][0]
+    t.companies_house_lookup("01234567", case)
+    t.compare_with_registry(case)
+    assert case.state["parties"][0]["ch_officer_id"] == "CH-OF-1001"
+
+
+def test_dealer_entity_is_not_recorded_as_a_party(case):
+    r = t.record_party("Acme Motors Ltd", "dealer entity", case, source="request", company_number="01234567")
+    assert r["status"] == "error" and "always party P-0" in r["message"] and not case.state.get("parties")
+
+
+def test_record_verification_needs_a_known_party(case):
+    assert t.record_verification("P-0", "verified", "CH record", case) == {"status": "ok", "party_id": "P-0"}
+    assert t.record_verification("Acme Motors Ltd", "verified", "CH record", case)["status"] == "error"
+    assert case.state["verifications"][0]["party_name"] == "Acme Motors Ltd"
 
 
 # ---------- documents ----------
@@ -116,17 +173,40 @@ def test_measures_never_estimate(case):
 
 # ---------- diligence ----------
 def test_dt3_recording_manual_and_fca(case):
-    assert t.record_check_result("Acme", "kyc", "clear", "registry", "", case)["status"] == "error"
-    assert t.record_check_result("Acme", "fca_regulatory", "clear", "x", "e", case)["status"] == "error"
-    assert t.record_check_result("Acme", "aml", "unavailable", "manual", "doc-1", case, manual=True)["status"] == "error"
-    r = t.record_check_result("Acme", "aml", "unavailable", "manual register", "doc-1", case, manual=True,
+    assert t.record_check_result("P-0", "kyc", "clear", "registry", "", case)["status"] == "error"
+    assert t.record_check_result("P-0", "fca_regulatory", "clear", "x", "e", case)["status"] == "error"
+    assert t.record_check_result("P-0", "aml", "unavailable", "manual", "doc-1", case, manual=True)["status"] == "error"
+    r = t.record_check_result("P-0", "aml", "unavailable", "manual register", "doc-1", case, manual=True,
                               performed_by="analyst-7")
     assert r["case_effect"] == "Check open until evidenced"
-    r = t.record_check_result("HIT TEST PERSON", "sanctions", "confirmed_match", "screening", "alert-9", case)
+    t.record_party("Hit Test Person", "director", case, source="application form")
+    assert t.sanctions_screen("P-1", case)["result"] == "potential_match"          # no DOB: a person decides
+    r = t.record_check_result("P-1", "sanctions", "confirmed_match", "screening", "alert-9", case)
     assert r["hit_opened"] and case.state["case_halted"] is True
-    assert t.sanctions_screen("Hit Test Person", case)["result"] == "potential_match"
     reg = t.check_register(case)
-    assert reg["summary"]["outstanding"] > 0 and reg["hits_open"][0]["party"] == "HIT TEST PERSON"
+    hit = reg["hits_open"][0]
+    assert reg["summary"]["outstanding"] > 0 and (hit["party_id"], hit["party_name"]) == ("P-1", "Hit Test Person")
+    assert t.request_hit_disposition("P-1", "sanctions", case)["status"] == "pending_human"
+    assert case.state["pending_human"] == ["hit disposition: Hit Test Person (P-1)/sanctions"]
+
+
+def test_checks_refuse_names_and_unknown_ids(case):
+    """Case 2's free-text names matched no register line; now they are refused with the roster."""
+    for bad in ("Acme Motors Ltd (registered number 01234567)", "Acme Motors Ltd", "P-7"):
+        r = t.record_check_result(bad, "kyc", "clear", "registry", "CH record", case)
+        assert r["status"] == "error" and r["parties"][0] == {"party_id": "P-0", "name": "Acme Motors Ltd",
+                                                               "roles": ["entity"]}
+        assert t.request_hit_disposition(bad, "kyc", case)["status"] == "error"
+        assert t.adverse_media_search(bad, case)["status"] == "error"
+    assert not case.state.get("checks")
+
+
+def test_a_result_counts_only_for_its_party(case):
+    t.record_party("John Smith", "director", case, source="form")
+    t.record_party("John Smith", "director", case, source="form")              # namesake: P-2
+    t.record_check_result("P-1", "kyc", "clear", "registry", "CH record", case)
+    by = {r["item"]: r["status"] for r in t.check_register(case)["register"]}
+    assert by["P-1/kyc"] == "complete" and by["P-2/kyc"] == "outstanding"
 
 
 def test_parallel_agents_write_partitions_and_merge(case):
@@ -134,8 +214,8 @@ def test_parallel_agents_write_partitions_and_merge(case):
     try:
         a = fake_ctx(session_id="tl-1", agent="dd_sanctions", state=case.state)
         b = fake_ctx(session_id="tl-1", agent="dd_identity", state=case.state)
-        t.record_check_result("Acme", "sanctions", "clear", "s", "e1", a)
-        t.record_check_result("Acme", "kyc", "clear", "k", "e2", b)
+        t.record_check_result("P-0", "sanctions", "clear", "s", "e1", a)
+        t.record_check_result("P-0", "kyc", "clear", "k", "e2", b)
         assert "checks@dd_sanctions" in case.state.to_dict() and len(t.check_register(a)["register"]) > 0
         assert len(_common.collect(case.state, "checks")) == 2
         delta = _common.merge_partitions(case.state)

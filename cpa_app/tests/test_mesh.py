@@ -14,7 +14,7 @@ from fakes import ScriptedLlm, factory
 
 APP, USER = "cpa", "u"
 REQUEST = "OEM referral. Dealer Acme Motors Ltd 01234567, increased borrowing to 5,500,000. Owner Jane Smith."
-CHK = lambda party, check, ev: ("record_check_result", {"party": party, "check": check, "result": "clear",
+CHK = lambda party, check, ev: ("record_check_result", {"party_id": party, "check": check, "result": "clear",
                                                         "tool_used": "stub", "evidence_ref": ev})
 SEC = lambda s, text: ("save_template_section", {"section": s, "text": text, "evidence_refs": ["FY2025 accounts"]})
 
@@ -23,12 +23,13 @@ SCRIPTS = {
                                              "case_types": ["increased borrowing request"], "source": "OEM partner",
                                              "owner": "Jane Smith"}),
                           ("get_requirement_checklist", {})],
-    "entity_structure": [("record_party", {"name": "A. Director", "role": "director", "source": "application form"}),
+    "entity_structure": [("record_party", {"name": "A. Director", "role": "director", "source": "application form",
+                                           "dob": "1975-06"}),
                          ("record_party", {"name": "A. Director", "role": "shareholder", "ownership_pct": 100,
-                                           "source": "application form"}),
+                                           "source": "application form", "party_id": "P-1"}),
                          ("companies_house_lookup", {"registered_number": "01234567"}),
                          ("compare_with_registry", {}),
-                         ("record_verification", {"subject": "Acme Motors Ltd", "outcome": "verified",
+                         ("record_verification", {"party_id": "P-0", "outcome": "verified",
                                                   "evidence_ref": "CH record"})],
     "document_ingestion": [("record_info_item", {"info_class": c, "value": v, "source": "application form",
                                                  "provider": "dealer", "as_at_date": "2026-11-03"})
@@ -40,10 +41,10 @@ SCRIPTS = {
                                                              "net_worth": 3_000_000, "turnover": 15_000_000,
                                                              "net_profit": 450_000})],
     "bureau_external": [("credit_reference_lookup", {})],
-    "dd_sanctions": [CHK(p, "sanctions", "screen-1") for p in ("Acme Motors Ltd", "A. Director")],
-    "dd_identity": [CHK(p, c, "id-1") for p in ("Acme Motors Ltd", "A. Director") for c in ("kyc", "aml")]
-                   + [CHK("A. Director", "idv", "id-2")],
-    "dd_adverse_media": [CHK(p, "adverse_media", "media-1") for p in ("Acme Motors Ltd", "A. Director")],
+    "dd_sanctions": [CHK(p, "sanctions", "screen-1") for p in ("P-0", "P-1")],
+    "dd_identity": [CHK(p, c, "id-1") for p in ("P-0", "P-1") for c in ("kyc", "aml")]
+                   + [CHK("P-1", "idv", "id-2")],
+    "dd_adverse_media": [CHK(p, "adverse_media", "media-1") for p in ("P-0", "P-1")],
     "dd_summary": [("check_register", {})],
     "gap_consolidator": [("list_info_gaps", {})],
     "pack_request": [("record_lending_request", {"facility_type": "wholesale", "amount": 5_500_000,

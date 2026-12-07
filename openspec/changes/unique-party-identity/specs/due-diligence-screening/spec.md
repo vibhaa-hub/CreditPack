@@ -1,0 +1,69 @@
+# Spec Delta
+
+## MODIFIED Requirements
+
+### Requirement: Mandatory check register
+The system SHALL derive the check register from the DT-1 checklist and the case's parties: the entity plus every director, shareholder and UBO, one line set per party ID. When checks are R or C, each party SHALL need KYC, AML and sanctions checks, plus IDV for individuals. When media is R or C, each party SHALL need adverse media. When cra is R or C, the relationship SHALL need a CRA. Each register line SHALL carry the party ID and the party name. Two parties with the same name SHALL each have their own lines.
+
+#### Scenario: Individual director gets IDV
+- **WHEN** checks are marked R and the case has an individual director
+- **THEN** the register lists kyc, aml, sanctions and idv for that director
+
+#### Scenario: Corporate shareholder has no IDV
+- **WHEN** a shareholder is a company
+- **THEN** the register lists kyc, aml and sanctions for it, but not idv
+
+#### Scenario: Namesakes get separate lines
+- **WHEN** `P-1` and `P-2` are both named "John Smith"
+- **THEN** the register holds a separate set of check lines for `P-1` and for `P-2`
+
+#### Scenario: One person in two roles
+- **WHEN** `P-1` is both a director and a shareholder
+- **THEN** the register holds one set of check lines for `P-1`
+
+### Requirement: Check results need evidence
+A check result SHALL record the party ID, check type, outcome, tool used, evidence reference, performer and date. A result without evidence SHALL be refused. A result for a party ID that is not on the case SHALL be refused, and the refusal SHALL list the valid party IDs with their names. A manual check SHALL also require a named performer. An FCA regulatory check SHALL be refused while its scope is NOT CONFIGURED.
+
+#### Scenario: Missing evidence
+- **WHEN** a sanctions result is recorded with no evidence reference
+- **THEN** it is refused with "evidence required"
+
+#### Scenario: FCA scope unset
+- **WHEN** an fca_regulatory result is recorded and `fca_regulatory_scope` is null
+- **THEN** it is refused as NOT CONFIGURED
+
+#### Scenario: Unknown party
+- **WHEN** a result is recorded for "Brightway Cars Ltd (registered number 01234567)" or for a party ID that does not exist
+- **THEN** it is refused, listing the case's party IDs and names
+
+#### Scenario: Result counts only for its party
+- **WHEN** a clear KYC result is recorded for `P-1`, and `P-2` has the same name
+- **THEN** the KYC line for `P-1` is complete and the KYC line for `P-2` stays outstanding
+
+### Requirement: Only humans clear hits
+No agent SHALL be able to clear a hit. Agents SHALL only request a disposition, naming the party ID and check. A financial crime analyst SHALL record each disposition, with a rationale, as an audited human decision. An open hit and its disposition SHALL carry the party ID, and a disposition SHALL affect only that party's hit.
+
+#### Scenario: Agent requests disposition
+- **WHEN** an agent calls the hit-disposition request for a party
+- **THEN** a pending-human item is added and the hit stays open
+
+#### Scenario: Analyst records a true match
+- **WHEN** an analyst dispositions a hit as "true match" with a rationale
+- **THEN** the hit stays open and the case is halted
+
+#### Scenario: Disposition does not carry over to a namesake
+- **WHEN** `P-1` and `P-2` share a name, both have open sanctions hits, and the analyst records "false positive" for `P-1`
+- **THEN** the hit for `P-2` stays open
+
+## ADDED Requirements
+
+### Requirement: Screening receives party identifiers
+Sanctions screening and adverse media searches SHALL be requested by party ID. The provider SHALL receive the party's name together with its date of birth, nationality and whether it is an individual or a company, where known. The result SHALL name the party ID and the identifiers that were sent.
+
+#### Scenario: Namesake told apart by date of birth
+- **WHEN** a listed person "Hit Test Person" born 1971-03 is on the screening list, and party `P-3` "Hit Test Person" born 1990-07 is screened
+- **THEN** the result is clear, and it records that the date of birth was used
+
+#### Scenario: No date of birth
+- **WHEN** party `P-3` "Hit Test Person" has no date of birth and the name is on the screening list
+- **THEN** the result is potential_match, so an analyst must disposition it

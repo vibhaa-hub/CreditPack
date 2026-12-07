@@ -1,6 +1,7 @@
 """Due diligence check rules: mandatory register (REQ-025..031 from DT-1 × parties), DT-3 outcome
 to action and case effect, re-performance on expiry (BR-P11) and manual alternatives (REQ-035/092).
 Hits are never cleared here: only a recorded human disposition clears a hit (REQ-032, BR-P03)."""
+from .parties import party_list
 from .policy import Policy
 from .validity import assess
 
@@ -38,31 +39,31 @@ def outcome(result: str) -> dict:
 
 
 def parties_from_state(state: dict) -> list[dict]:
-    """Entity plus every recorded director, shareholder and UBO (BR-D02: all are screened)."""
-    out = [{"name": state.get("dealer_name") or "dealer entity", "role": "entity", "individual": False}]
-    seen = {out[0]["name"].lower()}
-    for p in state.get("parties") or []:
-        key = p["name"].strip().lower()
-        if key not in seen:
-            seen.add(key)
-            out.append({"name": p["name"], "role": p.get("role", "party"),
-                        "individual": bool(p.get("individual", p.get("role") in ("director", "ubo")))})
-    return out
+    """Entity (P-0) plus every recorded director, shareholder and UBO, one entry per party ID
+    (BR-D02: all are screened). Two parties with the same name are two entries."""
+    return [{"party_id": p["party_id"], "name": p["name"], "role": ", ".join(p.get("roles") or []),
+             "individual": bool(p.get("individual"))} for p in party_list(state)]
 
 
 def mandatory_register(checklist: dict, parties: list[dict]) -> list[dict]:
     """Which check each party needs, from the DT-1 markers. 'R' = required; 'C' = conditional
-    (delta only: required for new or changed parties, or when the earlier result expired)."""
+    (delta only: required for new or changed parties, or when the earlier result expired).
+    Lines are keyed by party ID; `party` is the display name only."""
     out = []
     checks_marker, media_marker = checklist.get("checks"), checklist.get("media")
+
+    def line(p, chk, marker):
+        return {"party_id": p["party_id"], "party": p["name"], "role": p["role"], "check": chk, "marker": marker,
+                "item": f"{p['party_id']}/{chk}"}
     for p in parties:
         if checks_marker in ("R", "C"):
             for chk in ("kyc", "aml", "sanctions") + (("idv",) if p["individual"] else ()):
-                out.append({"party": p["name"], "role": p["role"], "check": chk, "marker": checks_marker})
+                out.append(line(p, chk, checks_marker))
         if media_marker in ("R", "C"):
-            out.append({"party": p["name"], "role": p["role"], "check": "adverse_media", "marker": media_marker})
+            out.append(line(p, "adverse_media", media_marker))
     if checklist.get("cra") in ("R", "C"):
-        out.append({"party": "relationship", "role": "relationship", "check": "cra", "marker": checklist["cra"]})
+        out.append({"party_id": "relationship", "party": "relationship", "role": "relationship", "check": "cra",
+                    "marker": checklist["cra"], "item": "relationship/cra"})
     return out
 
 
@@ -72,8 +73,9 @@ def validate_manual(record: dict) -> list[str]:
     return [f"manual check missing {m}" for m in missing]
 
 
-def latest(records: list[dict], party: str, check: str) -> dict | None:
-    hits = [r for r in records if r.get("party", "").lower() == party.lower() and r.get("check") == check]
+def latest(records: list[dict], party_id: str, check: str) -> dict | None:
+    """The most recent result for one party ID and check. Records are never matched by name."""
+    hits = [r for r in records if r.get("party_id") == party_id and r.get("check") == check]
     return hits[-1] if hits else None
 
 
@@ -81,7 +83,7 @@ def register_status(register: list[dict], records: list[dict], hits_open: list[d
                     policy: Policy, cra_recorded: bool) -> list[dict]:
     """Status of every register line: complete / outstanding / open / hold / halted / reperform."""
     status = []
-    open_keys = {(h.get("party", "").lower(), h.get("check")) for h in hits_open or []}
+    open_keys = {(h.get("party_id"), h.get("check")) for h in hits_open or []}
     for line in register:
         st = dict(line)
         if line["check"] == "cra":
@@ -89,12 +91,13 @@ def register_status(register: list[dict], records: list[dict], hits_open: list[d
                       reason=None if cra_recorded else "CRA outcome not recorded by the assessor (BR-D03)")
             status.append(st)
             continue
-        rec = latest(records, line["party"], line["check"])
+        rec = latest(records, line["party_id"], line["check"])
         if rec is None:
-            st.update(status="outstanding", reason=f"{line['check']} not performed for {line['party']}")
+            st.update(status="outstanding",
+                      reason=f"{line['check']} not performed for {line['party']} ({line['party_id']})")
         else:
             o = outcome(rec["result"])
-            if (line["party"].lower(), line["check"]) in open_keys:
+            if (line["party_id"], line["check"]) in open_keys:
                 st.update(status="halted" if o["halts_case"] else "hold", reason=o["case_effect"])
             elif o["state_effect"] == "complete" or (rec.get("manual") and not validate_manual(rec)
                                                     and o["outcome"] == "unavailable"):

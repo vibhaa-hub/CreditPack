@@ -29,16 +29,37 @@ def companies_house(registered_number: str) -> dict:
     return {"record": _stub("companies_house").get(registered_number), "stub": True}
 
 
-def sanctions(party: str) -> dict:
+def _identity(party) -> dict:
+    """Screening input: the party's name with its identifiers (a bare string is a name only)."""
+    return {"name": party} if isinstance(party, str) else dict(party or {})
+
+
+def _screen(table: dict, party) -> dict:
+    """Match a party against a stub list. An entry is a result string, or {"result", "dob"}. A listed
+    date of birth that differs from the party's known date of birth means a different person; with no
+    date of birth on the party, the name match stands and a person must disposition it."""
+    who = _identity(party)
+    entry = table.get((who.get("name") or "").strip().upper())
+    if entry is None:
+        return {"result": "clear", "matched_on": [], "identifiers_sent": sorted(k for k, v in who.items() if v)}
+    entry = {"result": entry} if isinstance(entry, str) else entry
+    sent = sorted(k for k, v in who.items() if v)
+    if entry.get("dob") and who.get("dob"):
+        if entry["dob"] != who["dob"]:
+            return {"result": "clear", "matched_on": ["name", "dob differs"], "identifiers_sent": sent}
+        return {"result": entry["result"], "matched_on": ["name", "dob"], "identifiers_sent": sent}
+    return {"result": entry["result"], "matched_on": ["name"], "identifiers_sent": sent}
+
+
+def sanctions(party) -> dict:
     data = _stub("screening")
-    return {"result": data.get("sanctions", {}).get(party.strip().upper(), "clear"),
+    return {**_screen(data.get("sanctions", {}), party),
             "list_version": data.get("sanctions_list_version", "STUB"), "stub": True}
 
 
-def adverse_media(party: str) -> dict:
+def adverse_media(party) -> dict:
     data = _stub("screening")
-    return {"result": data.get("adverse_media", {}).get(party.strip().upper(), "clear"),
-            "sources_searched": ["STUB news index"], "stub": True}
+    return {**_screen(data.get("adverse_media", {}), party), "sources_searched": ["STUB news index"], "stub": True}
 
 
 def credit_reference(registered_number: str) -> dict:

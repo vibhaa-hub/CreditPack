@@ -6,6 +6,7 @@ import json
 from datetime import date
 
 from cpa_agents.rules import checks as ch
+from cpa_agents.rules import parties as P
 from cpa_agents.rules import reconcile
 from cpa_agents.rules.gate import evaluate
 from cpa_agents.rules.policy import load_policy
@@ -26,8 +27,15 @@ def prereq_hash(data) -> str:
 def prerequisites(action: str, st: dict, **kw) -> dict:
     if action == "disposition_hit":
         hit = (st.get("hits_open") or [])[int(kw["idx"])]
-        recs = [c for c in st.get("checks") or [] if c["party"] == hit["party"] and c["check"] == hit["check"]]
-        return {"hit": hit, "check_records": recs, "prior_dispositions": st.get("hit_dispositions") or []}
+        recs = [c for c in st.get("checks") or [] if c.get("party_id") == hit.get("party_id")
+                and c["check"] == hit["check"]]
+        return {"hit": hit, "party": P.find(st, hit.get("party_id")), "check_records": recs,
+                "prior_dispositions": [x for x in st.get("hit_dispositions") or []
+                                       if x.get("party_id") == hit.get("party_id")]}
+    if action == "resolve_duplicate_party":
+        dup = (st.get("possible_duplicates") or [])[int(kw["idx"])]
+        return {"duplicate": dup, "parties": [P.find(st, pid) for pid in dup["party_ids"]],
+                "checks": [c for c in st.get("checks") or [] if c.get("party_id") in dup["party_ids"]]}
     if action == "resolve_discrepancy":
         return {"discrepancy": (st.get("registry_discrepancies") or [])[int(kw["idx"])],
                 "registry_record": st.get("registry_record")}
@@ -77,7 +85,7 @@ class Gates:
             return False, f"{d.reason} - {d.action}"
         if form.get("_prereq") is not None or action in ("disposition_hit", "resolve_discrepancy", "review_section",
                                                          "explain_difference", "authorise_pricing",
-                                                         "authorise_submission"):
+                                                         "authorise_submission", "resolve_duplicate_party"):
             try:
                 expected = prereq_hash(prerequisites(action, st, **{k: form[k] for k in ("idx", "section", "key")
                                                                     if k in form}))
@@ -107,7 +115,8 @@ class Gates:
             # a cleared confirmed match does not un-halt by itself unless no other halting hit remains
             if st.get("case_halted") and not any(h.get("result") == "confirmed_match" for h in hits):
                 delta["case_halted"] = False
-        await self._decide(sid, user, role, delta, f"hit {hit['party']}/{hit['check']}: {f.get('disposition')}")
+        who = f"{hit.get('party_name') or hit.get('party')} ({hit.get('party_id')})"
+        await self._decide(sid, user, role, delta, f"hit {who}/{hit['check']}: {f.get('disposition')}")
         return True, "disposition recorded"
 
     async def _record_cra(self, sid, user, role, st, f):
@@ -120,20 +129,25 @@ class Gates:
         return True, "CRA recorded"
 
     async def _record_manual_check(self, sid, user, role, st, f):
-        need = [k for k in ("party", "check", "result", "evidence_ref", "tool_used") if not (f.get(k) or "").strip()]
+        need = [k for k in ("party_id", "check", "result", "evidence_ref", "tool_used") if not (f.get(k) or "").strip()]
         if need:
             return False, f"missing {', '.join(need)} (REQ-035)"
+        p = P.find(st, f["party_id"])
+        if p is None:
+            ids = ", ".join(P.label(x) for x in P.party_list(st))
+            return False, f"unknown party {f['party_id']!r}: choose one of {ids}"
         try:
             o = ch.outcome(f["result"])
         except ValueError as e:
             return False, str(e)
-        rec = dict(party=f["party"], check=f["check"], result=o["outcome"], tool_used=f["tool_used"],
-                   evidence_ref=f["evidence_ref"], manual=True, performed_by=actor(user, role),
-                   date=date.today().isoformat())
+        rec = dict(party_id=p["party_id"], party_name=p["name"], check=f["check"], result=o["outcome"],
+                   tool_used=f["tool_used"], evidence_ref=f["evidence_ref"], manual=True,
+                   performed_by=actor(user, role), date=date.today().isoformat())
         delta = {"checks": (st.get("checks") or []) + [rec]}
         if o["opens_hit"]:
-            delta["hits_open"] = (st.get("hits_open") or []) + [dict(party=f["party"], check=f["check"], result=o["outcome"])]
-        await self._decide(sid, user, role, delta, f"manual {f['check']} for {f['party']}: {o['outcome']}")
+            delta["hits_open"] = (st.get("hits_open") or []) + [dict(party_id=p["party_id"], party_name=p["name"],
+                                                                     check=f["check"], result=o["outcome"])]
+        await self._decide(sid, user, role, delta, f"manual {f['check']} for {P.label(p)}: {o['outcome']}")
         return True, "check recorded"
 
     # ---------- entity ----------
@@ -146,6 +160,32 @@ class Gates:
         await self._decide(sid, user, role, {"registry_discrepancies": disc},
                            f"registry discrepancy resolved: {disc[i]['field']}")
         return True, "discrepancy resolved"
+
+    async def _resolve_duplicate_party(self, sid, user, role, st, f):
+        """Case owner: two same-name parties are different people ('distinct'), or one ('merge')."""
+        reason, outcome = (f.get("reason") or "").strip(), f.get("outcome")
+        if outcome not in ("distinct", "merge") or not reason:
+            return False, "choose distinct or merge, and give a reason (party identity)"
+        dups = [dict(d) for d in st.get("possible_duplicates") or []]
+        i = int(f["idx"])
+        if dups[i].get("resolved_by"):
+            return False, "this possible duplicate is already resolved"
+        who = actor(user, role)
+        a, b = dups[i]["party_ids"]
+        delta = {}
+        if outcome == "merge":
+            delta, problem = P.merge(st, a, b)
+            if problem:
+                return False, problem
+            keep, drop = sorted((a, b), key=lambda x: int(x.split("-")[1]))
+            for d in dups:                         # other flags naming the merged party now name the kept one
+                d["party_ids"] = [keep if x == drop else x for x in d["party_ids"]]
+                if d is not dups[i] and not d.get("resolved_by") and d["party_ids"][0] == d["party_ids"][1]:
+                    d.update(resolved_by=who, outcome="merge", reason=f"same party after merging {drop} into {keep}")
+        dups[i].update(resolved_by=who, outcome=outcome, reason=reason)
+        delta["possible_duplicates"] = dups
+        await self._decide(sid, user, role, delta, f"possible duplicate {a}/{b} ({dups[i]['name']}): {outcome}")
+        return True, "parties merged" if outcome == "merge" else "confirmed as different people"
 
     # ---------- narrative ----------
     async def _review_section(self, sid, user, role, st, f):

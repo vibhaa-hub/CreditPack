@@ -207,7 +207,7 @@ def evaluate(state: dict, policy: Policy, as_at: str | None = None) -> dict:
         if line["status"] == "complete":
             done += 1
         elif line["status"] in ("outstanding", "open", "reperform"):
-            item = f"{line['party']}/{line['check']}"
+            item = line["item"]                      # "<party_id>/<check>": exceptions are per party ID
             exc = _exception_for(state, "R2", item)
             if exc:
                 done += 1
@@ -223,7 +223,8 @@ def evaluate(state: dict, policy: Policy, as_at: str | None = None) -> dict:
 
     # ---- R3 hit undispositioned ----
     for h in state.get("hits_open") or []:
-        gaps.append(_gap("R3", f"undispositioned {h.get('result', 'hit')}: {h.get('party')}/{h.get('check')}",
+        who = f"{h.get('party_name') or h.get('party')} ({h.get('party_id')})"
+        gaps.append(_gap("R3", f"undispositioned {h.get('result', 'hit')}: {who}/{h.get('check')}",
                          "authorised analyst to record a disposition with rationale (REQ-032)"))
     if state.get("case_halted"):
         gaps.append(_gap("R3", "case halted: confirmed match escalated to Financial Crime Compliance",
@@ -302,6 +303,12 @@ def evaluate(state: dict, policy: Policy, as_at: str | None = None) -> dict:
         elif v["stale"] is None:
             advisories.append(_gap("R7", f"cannot confirm {label} is current: validity NOT CONFIGURED (OQ-06)",
                                    "policy owner to set DT-5 validity periods", "ADVISORY"))
+    for d in state.get("possible_duplicates") or []:
+        if not d.get("resolved_by"):
+            ids = d.get("party_ids") or []
+            gaps.append(_gap("R1", f"possible duplicate party: {' and '.join(ids)} share the name {d.get('name')}",
+                             "case owner to confirm they are different people, or merge them (party identity)",
+                             item=d.get("id")))
     for d in state.get("registry_discrepancies") or []:
         if not d.get("resolved_by"):
             gaps.append(_gap("R1", f"registry discrepancy unresolved: {d.get('field')} ({d.get('issue')})",

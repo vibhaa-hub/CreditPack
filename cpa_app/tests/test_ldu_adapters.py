@@ -36,10 +36,19 @@ def case(store):
 def test_tools_get_the_same_stub_results_in_both_modes(case, ldu_mode):
     assert t.companies_house_lookup("01234567", case)["record"]["provider"] == "Companies House (STUB)"
     assert t.companies_house_lookup("99999999", case)["status"] == "unavailable"
-    s = t.sanctions_screen("Acme Motors Ltd", case)
+    s = t.sanctions_screen("P-0", case)
     assert s["status"] == "ok" and s["result"] in ("clear", "potential_match", "confirmed_match") and s["list_version"]
-    m = t.adverse_media_search("Acme Motors Ltd", case)
+    assert s["party_id"] == "P-0" and "company_number" in s["identifiers_sent"]
+    m = t.adverse_media_search("P-0", case)
     assert m["sources_searched"] == ["STUB news index"]
+    assert t.sanctions_screen("Acme Motors Ltd", case)["status"] == "error"          # names are not party IDs
+    # a namesake of the listed person is told apart by date of birth; without one, a person decides
+    t.record_party("Hit Test Person", "director", case, source="form", dob="1990-07")
+    t.record_party("Hit Test Person", "director", case, source="form")
+    r1, r2 = t.sanctions_screen("P-1", case), t.sanctions_screen("P-2", case)
+    assert r1["result"] == "clear" and r1["matched_on"] == ["name", "dob differs"]
+    assert r2["result"] == "potential_match" and r2["matched_on"] == ["name"]
+    assert t.adverse_media_search("P-1", case)["result"] == "clear"
     case.state["info_items"] = [{"info_class": "consent"}]
     assert t.credit_reference_lookup(case)["status"] in ("ok", "unavailable")
 
@@ -62,7 +71,7 @@ def test_provider_limit_from_environment_applies_across_callers(monkeypatch):
 def test_service_rate_limits_and_returns_every_result(monkeypatch):
     monkeypatch.setenv("CPA_ADAPTER_SANCTIONS_RATE", "5")
     c = TestClient(adapters.create_service())
-    results = [c.post("/lookup/sanctions", json={"party": f"Party {i}"}).json() for i in range(8)]
+    results = [c.post("/lookup/sanctions", json={"party": {"name": f"Party {i}"}}).json() for i in range(8)]
     assert len(results) == 8 and all(r["stub"] for r in results)
     assert adapters.bucket("sanctions").waited >= 2           # requests over the burst of 5 waited for a token
     assert c.post("/lookup/nope", json={}).status_code == 404

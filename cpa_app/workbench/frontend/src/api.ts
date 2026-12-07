@@ -8,7 +8,11 @@ export type CaseSummary = {
 };
 export type QueueItem = Waiting & { sid: string; case_id: string | null; dealer: string; stage: string };
 export type Gap = { rule: string; result: string; reason: string; action: string; item?: string };
-export type RegisterLine = { party: string; role: string; check: string; marker: string; status: string; reason: string | null; manual?: boolean };
+export type RegisterLine = { party_id: string; party: string; item: string; role: string; check: string; marker: string;
+  status: string; reason: string | null; manual?: boolean };
+/** A party to the case. party_id is the identity; the name is for display (namesakes share it). */
+export type Party = { party_id: string; name: string; roles: string[]; individual: boolean; pct?: number | null;
+  dob?: string; nationality?: string; address?: string; ch_officer_id?: string; company_number?: string; source?: string };
 export type Gate = {
   result: "PASS" | "ADVISORY" | "BLOCK"; deciding_rule: string; gaps: Gap[]; advisories: Gap[];
   completeness: { display: string; value: number | null }; mandatory_items: { complete: number; applicable: number };
@@ -22,7 +26,7 @@ export type Query = { id: number; text: string; raised_by: string; owner: string
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type CaseState = Record<string, any>;
 export type CaseDetail = {
-  sid: string; state: CaseState; request_text: string | null; owner: string | null; gate: Gate | null;
+  sid: string; state: CaseState; parties: Party[]; request_text: string | null; owner: string | null; gate: Gate | null;
   status: RunStatus; waiting: Waiting[]; prereq: Record<string, string>; permissions: Record<string, Perm>;
   diffs: Record<string, string>; packs: Pack[]; queries: Query[]; reconciliation?: ReconItem[];
 };

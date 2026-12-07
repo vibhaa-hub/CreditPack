@@ -7,7 +7,7 @@ import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import ErrorIcon from "@mui/icons-material/Error";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
-import { api, fmtMoney, label, type CaseDetail } from "../api";
+import { api, fmtMoney, label, type CaseDetail, type Party } from "../api";
 import { useAct } from "../hooks";
 import { useNotify } from "../notify";
 import ActionDialog from "./ActionDialog";
@@ -113,11 +113,37 @@ export function EvidenceTab({ d }: P) {
         </Section>
       </Grid>
       <Grid size={{ xs: 12, md: 6 }}>
-        <Section title="Parties">
-          {(st.parties ?? []).length === 0 ? <Empty>None recorded.</Empty> : (
-            <Table size="small"><TableHead><TableRow><TableCell>Name</TableCell><TableCell>Role</TableCell><TableCell>%</TableCell></TableRow></TableHead>
-              <TableBody>{st.parties.map((x: any, i: number) => (
-                <TableRow key={i}><TableCell>{x.name}</TableCell><TableCell>{x.role}{!x.individual && " (corporate)"}</TableCell><TableCell>{x.pct ?? ""}</TableCell></TableRow>))}</TableBody></Table>)}
+        <Section title="Parties" sub="Each party is identified by its ID; two parties can share a name">
+          {(d.parties ?? []).length <= 1 ? <Empty>None recorded.</Empty> : (
+            <TableContainer><Table size="small"><TableHead><TableRow><TableCell>ID</TableCell><TableCell>Name</TableCell><TableCell>Roles</TableCell>
+              <TableCell>%</TableCell><TableCell>Identifiers</TableCell></TableRow></TableHead>
+              <TableBody>{d.parties.map((x) => (
+                <TableRow key={x.party_id}><TableCell><b>{x.party_id}</b></TableCell><TableCell>{x.name}</TableCell>
+                  <TableCell>{x.roles.join(", ")}{!x.individual && x.party_id !== "P-0" && " (corporate)"}</TableCell><TableCell>{x.pct ?? ""}</TableCell>
+                  <TableCell><Typography variant="caption">{identifiers(x) || <i>none: identity rests on the name</i>}</Typography></TableCell></TableRow>))}</TableBody></Table></TableContainer>)}
+        </Section>
+      </Grid>
+      <Grid size={{ xs: 12, md: 6 }}>
+        <Section title="Possible duplicate parties" sub="Same name, nothing to tell them apart. Only the case owner decides.">
+          {(st.possible_duplicates ?? []).length === 0 ? <Empty>None.</Empty> : (
+            <Stack spacing={1.5}>{st.possible_duplicates.map((x: any, i: number) => {
+              const both = (x.party_ids as string[]).map((id) => d.parties.find((q) => q.party_id === id));
+              return (
+                <Box key={x.id}>
+                  <Typography variant="body2"><b>{x.party_ids.join(" and ")}</b> share the name <i>{x.name}</i></Typography>
+                  {x.resolved_by ? <Typography variant="caption" color="success.main">{x.outcome === "merge" ? "Merged" : "Different people"} — {x.resolved_by}: {x.reason}</Typography>
+                    : p.resolve_duplicate_party?.allowed ? (
+                      <ActionDialog button="Resolve" title={`Possible duplicate: ${x.party_ids.join(" / ")}`} submitLabel="Record decision" variant="outlined"
+                        fields={[{ name: "outcome", label: "Decision", options: [{ value: "distinct", label: "Different people: keep both" },
+                                                                                  { value: "merge", label: "Same person: merge into the lower ID" }] },
+                                 { name: "reason", label: "Reason (evidence relied on)", required: true, multiline: true }]}
+                        onSubmit={(v) => act.mutateAsync({ action: "resolve_duplicate_party", body: { ...v, idx: i, _prereq: d.prereq[`dup:${i}`] } })}>
+                        {both.map((q, n) => q && (
+                          <Alert key={n} severity="info"><b>{q.name} ({q.party_id})</b> — {q.roles.join(", ")}. {identifiers(q) || "No identifiers."}
+                            {" "}Checks: {(st.checks ?? []).filter((c: any) => c.party_id === q.party_id).map((c: any) => `${c.check} ${c.result}`).join(", ") || "none"}.</Alert>))}
+                      </ActionDialog>) : <Denied reason={p.resolve_duplicate_party?.reason} />}
+                </Box>);
+            })}</Stack>)}
         </Section>
       </Grid>
       <Grid size={{ xs: 12, md: 6 }}>
@@ -125,7 +151,7 @@ export function EvidenceTab({ d }: P) {
           {(st.registry_discrepancies ?? []).length === 0 ? <Empty>None.</Empty> : (
             <Stack spacing={1.5}>{st.registry_discrepancies.map((x: any, i: number) => (
               <Box key={i}>
-                <Typography variant="body2"><b>{x.field}</b>: {x.issue} — supplied <i>{x.supplied ?? "—"}</i>, registry <i>{x.registry ?? "—"}</i></Typography>
+                <Typography variant="body2"><b>{x.field}</b>{x.party_id && ` (${x.party_id})`}: {x.issue} — supplied <i>{x.supplied ?? "—"}</i>, registry <i>{x.registry ?? "—"}</i>{x.officer_id && ` (officer ${x.officer_id})`}</Typography>
                 {x.resolved_by ? <Typography variant="caption" color="success.main">Resolved by {x.resolved_by}: {x.resolution}</Typography>
                   : p.resolve_discrepancy?.allowed ? (
                     <ActionDialog button="Resolve" title="Resolve registry discrepancy" submitLabel="Resolve" variant="outlined"
@@ -157,6 +183,15 @@ export function EvidenceTab({ d }: P) {
   );
 }
 
+/** "Name (P-n)" for any record that carries a party ID (hits, dispositions). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function partyLabel(x: any): string { return `${x.party_name ?? x.party ?? "?"} (${x.party_id ?? "no ID"})`; }
+function identifiers(q?: Party): string {
+  if (!q) return "";
+  return [q.dob && `born ${q.dob}`, q.nationality, q.ch_officer_id && `officer ${q.ch_officer_id}`,
+          q.company_number && `company ${q.company_number}`].filter(Boolean).join(" · ");
+}
+
 // ---------------------------------------------------------------- Checks
 export function ChecksTab({ d }: P) {
   const st = d.state, act = useAct(d.sid), p = d.permissions;
@@ -168,7 +203,7 @@ export function ChecksTab({ d }: P) {
             <TableContainer><Table size="small">
               <TableHead><TableRow><TableCell>Party</TableCell><TableCell>Check</TableCell><TableCell>Status</TableCell><TableCell>Reason</TableCell></TableRow></TableHead>
               <TableBody>{d.gate.check_register.map((c, i) => (
-                <TableRow key={i}><TableCell>{c.party}</TableCell><TableCell>{c.check}</TableCell>
+                <TableRow key={i}><TableCell>{c.party_id === "relationship" ? c.party : `${c.party} (${c.party_id})`}</TableCell><TableCell>{c.check}</TableCell>
                   <TableCell><Chip size="small" color={statusColor(c.status)} label={c.status + (c.manual ? " · manual" : "")} /></TableCell>
                   <TableCell><Typography variant="caption">{c.reason}</Typography></TableCell></TableRow>))}</TableBody>
             </Table></TableContainer>)}
@@ -179,16 +214,16 @@ export function ChecksTab({ d }: P) {
           {(st.hits_open ?? []).length === 0 ? <Empty>None open.</Empty> : (
             <Stack spacing={1.5}>{st.hits_open.map((h: any, i: number) => (
               <Alert key={i} severity="error" action={p.disposition_hit?.allowed && (
-                <ActionDialog button="Disposition" title={`Disposition: ${h.party} / ${h.check}`} submitLabel="Record disposition" color="error"
+                <ActionDialog button="Disposition" title={`Disposition: ${partyLabel(h)} / ${h.check}`} submitLabel="Record disposition" color="error"
                   fields={[{ name: "disposition", label: "Disposition", options: ["false positive", "true match"] },
                            { name: "rationale", label: "Rationale", required: true, multiline: true }]}
                   onSubmit={(v) => act.mutateAsync({ action: "disposition_hit", body: { ...v, idx: i, _prereq: d.prereq[`hit:${i}`] } })}>
-                  <Alert severity="warning">{h.result} for <b>{h.party}</b> ({h.check}). Evidence: {h.evidence_ref ?? "—"}.
+                  <Alert severity="warning">{h.result} for <b>{partyLabel(h)}</b> ({h.check}). {identifiers(d.parties.find((q) => q.party_id === h.party_id)) || "No identifiers on file."} Evidence: {h.evidence_ref ?? "—"}.
                     A true match halts the case and is escalated; do not tell the dealer (LR-02).</Alert>
                 </ActionDialog>)}>
-                <b>{h.result}</b> — {h.party} / {h.check}</Alert>))}</Stack>)}
+                <b>{h.result}</b> — {partyLabel(h)} / {h.check}</Alert>))}</Stack>)}
           {(st.hit_dispositions ?? []).map((x: any, i: number) => (
-            <Typography key={i} variant="caption" display="block" sx={{ mt: 1 }}>{x.party}/{x.check}: <b>{x.disposition}</b> by {x.by} — {x.rationale}</Typography>))}
+            <Typography key={i} variant="caption" display="block" sx={{ mt: 1 }}>{partyLabel(x)}/{x.check}: <b>{x.disposition}</b> by {x.by} — {x.rationale}</Typography>))}
         </Section>
         <Section title="Customer Risk Assessment">
           {st.cra_recorded_by ? (<Stack spacing={0.5}><Typography color="success.main"><CheckCircleIcon fontSize="small" sx={{ verticalAlign: "middle", mr: 0.5 }} />
@@ -202,7 +237,8 @@ export function ChecksTab({ d }: P) {
         {p.record_manual_check?.allowed && (
           <Section title="Manual check" sub="REQ-035 / REQ-092: evidence is mandatory">
             <ActionDialog button="Record a manual check" title="Record a manual check" submitLabel="Record" variant="outlined"
-              fields={[{ name: "party", label: "Party", required: true },
+              fields={[{ name: "party_id", label: "Party", required: true,
+                         options: d.parties.map((q) => ({ value: q.party_id, label: `${q.name} (${q.party_id})` })) },
                        { name: "check", label: "Check", options: ["kyc", "aml", "sanctions", "idv", "adverse_media"] },
                        { name: "result", label: "Result", options: ["clear", "potential_match", "unavailable", "idv_failed"] },
                        { name: "tool_used", label: "Source or tool used", required: true },

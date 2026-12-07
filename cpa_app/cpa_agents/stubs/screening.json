@@ -1,7 +1,7 @@
 {
-  "_note": "STUB screening data. Replace with the screening platform and adverse-media adapters. Names listed here return the given result; all others are clear.",
+  "_note": "STUB screening data. Replace with the screening platform and adverse-media adapters. Names listed here return the given result; all others are clear. An entry with a dob is a specific person: a party with a different known date of birth is clear; a party with no date of birth gets the listed result for a person to disposition.",
   "sanctions_list_version": "STUB-2026-11",
-  "sanctions": {"HIT TEST PERSON": "potential_match"},
-  "adverse_media": {"HIT TEST PERSON": "potential_match"},
+  "sanctions": {"HIT TEST PERSON": {"result": "potential_match", "dob": "1971-03"}},
+  "adverse_media": {"HIT TEST PERSON": {"result": "potential_match", "dob": "1971-03"}},
   "credit_reference": {"01234567": {"provider": "Experian (STUB)", "score_band": "B", "ccjs": 0, "as_at": "2026-11-01"}}
 }

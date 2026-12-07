@@ -22,6 +22,7 @@ ACTIONS = {
     "run_preparation": CASE_OWNERS,
     "add_note": CASE_OWNERS,
     "resolve_discrepancy": CASE_OWNERS,
+    "resolve_duplicate_party": CASE_OWNERS,
     "explain_difference": CASE_OWNERS,
     "review_section": CASE_OWNERS,
     "authorise_submission": CASE_OWNERS,
@@ -41,6 +42,7 @@ ACTIONS = {
 }
 # actions that change the pack's content: Credit must stay independent of preparation (REQ-088)
 PACK_EDITS = {"create_case", "upload_document", "run_preparation", "add_note", "resolve_discrepancy", "explain_difference",
+              "resolve_duplicate_party",
               "review_section", "authorise_submission", "run_submission", "record_manual_check",
               "authorise_pricing", "authorise_exception", "resolve_query"}
 

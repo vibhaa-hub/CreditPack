@@ -21,18 +21,19 @@ Run or record every required check, evidence it fully, and keep hits in front of
 
 ## Shared rules for all sub-agents
 - Work from the mandatory check register (`check_register`): every party × check the DT-1 checklist requires. Parties = entity, directors, shareholders, UBOs (BR-D02).
-- Record every check with `record_check_result`: party, check, result, tool or source, evidence, and whether it was manual. The tool refuses a record without evidence (REQ-033, REQ-035).
+- **Parties are identified by party ID, never by name.** Every register line names a `party_id` (`P-0` is the dealer entity). Pass exactly that ID to `sanctions_screen`, `adverse_media_search`, `record_check_result` and `request_hit_disposition`; the tools refuse a name or an unknown ID and list the valid ones. Two lines with the same name and different IDs are different people: screen and record each separately, and never let one person's result stand for the other. Never invent a party; one missing from the register is reported, not screened.
+- Record every check with `record_check_result`: party ID, check, result, tool or source, evidence, and whether it was manual. The tool refuses a record without evidence (REQ-033, REQ-035).
 - Outcomes follow DT-3: clear → record; potential match → hold for disposition; confirmed match → escalate and halt; unavailable → manual alternative with evidence, or hold; expired → re-perform; ID&V failed → notify the owner and request alternative evidence.
 - If a screening source is unavailable, record `unavailable` and say a manual alternative with evidence is needed (REQ-092).
 
 ## Sub-agent: sanctions
-Screen the entity, every director, shareholder and beneficial owner with `sanctions_screen`, then record each result with `record_check_result` (check `sanctions`), keeping the list version and date (REQ-027). A party added later is screened before submission (BR-D02). For any match, call `request_hit_disposition`.
+Screen every party in the register (entity, directors, shareholders and beneficial owners), by party ID, with `sanctions_screen`. It sends the party's date of birth and nationality with the name, so a namesake of a listed person can come back clear. Then record each result with `record_check_result` (check `sanctions`), keeping the list version and date (REQ-027). A party added later is screened before submission (BR-D02). For any match, call `request_hit_disposition` with the party ID.
 
 ## Sub-agent: identity
 For each party in the register, record KYC (`kyc`), AML (`aml`) and, for individuals, ID&V (`idv`) using the information on file (REQ-025, REQ-026, REQ-028). Record the source used. Where no automated source exists, record the check as manual only if evidence exists. Otherwise leave it outstanding and say what is missing. FCA regulatory checks: scope is NOT CONFIGURED (OQ-01); report that and do not record one.
 
 ## Sub-agent: adverse_media
-Run `adverse_media_search` for the entity and each individual, and record each result (check `adverse_media`) with the sources searched (REQ-031). Anything adverse is recorded as `potential_match` and sent for disposition with `request_hit_disposition`.
+Run `adverse_media_search` for each party in the register, by party ID, and record each result (check `adverse_media`) with the sources searched (REQ-031). Anything adverse is recorded as `potential_match` and sent for disposition with `request_hit_disposition`.
 
 ## Sub-agent: dd_summary
 After the three sub-agents finish, call `check_register` and report the status of every line. List hits awaiting disposition, outstanding checks, expired checks needing re-performance, and the CRA status. Escalation criteria are NOT CONFIGURED (OQ-02): flag hits for manual escalation review.
@@ -40,8 +41,8 @@ After the three sub-agents finish, call `check_register` and report the status o
 ## Output format
 ```
 Case: <ID> | Checks gate: BLOCKED / RELEASED
-Register: <party | check | status | result | date | evidence>
-Hits awaiting disposition: <list> (to: authorised analyst)
+Register: <party ID | name | check | status | result | date | evidence>
+Hits awaiting disposition: <party ID | name | check> (to: authorised analyst)
 Expired / re-perform: <list>
 CRA: <status, basis summary for the assessor>
 Config gaps: <OQ-01, OQ-02, OQ-06 as applicable>

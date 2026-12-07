@@ -33,7 +33,7 @@ REQUEST = """New request via OEM referral. Dealer: Acme Motors Ltd, registered n
 Case types: new franchise application AND increased borrowing request. Source: OEM partner.
 Owner: Jane Smith (Account Manager).
 Dealer supplied (source: signed application form 2026-11-03):
-- Directors: A. Director (individual). Shareholders: A. Director 100%.
+- Directors: A. Director (individual, date of birth 1975-06, British). Shareholders: A. Director 100%.
 - Consent to searches and data-protection notice signed 2026-11-03.
 - Financials (source: FY2025 audited accounts PDF, period ending 2025-12-31, GBP): total borrowings 4,500,000;
   net worth 3,000,000; current assets 6,200,000; current liabilities 4,000,000; EBIT 900,000; interest 300,000;
@@ -90,13 +90,20 @@ async def humans_act(sessions, st: dict) -> None:
             f"dispositioned {len(hits)} hit(s) with rationale")
     reg = ch.mandatory_register(st.get("checklist") or {}, ch.parties_from_state(st))
     status = ch.register_status(reg, st.get("checks") or [], [], date.today().isoformat(), load_policy(), True)
-    manual = [dict(party=s["party"], check=s["check"], result="clear", tool_used="manual check by analyst (demo)",
+    manual = [dict(party_id=s["party_id"], party_name=s["party"], check=s["check"], result="clear",
+                   tool_used="manual check by analyst (demo)",
                    evidence_ref="analyst manual check file (demo)", manual=True, performed_by="analyst-7",
                    date=date.today().isoformat())
               for s in status if s["check"] != "cra" and s["status"] in ("outstanding", "open", "reperform")]
     await human_decision(sessions, "analyst-7 (Onboarding)", {
         "checks": (st.get("checks") or []) + manual, "cra_recorded_by": "analyst-7 (CRA: medium, basis on file)"},
         f"recorded CRA and {len(manual)} manual check(s) with evidence")
+    dups = st.get("possible_duplicates") or []
+    if any(not x.get("resolved_by") for x in dups):          # demo: the owner confirms namesakes are different people
+        await human_decision(sessions, OWNER, {"possible_duplicates": [
+            x if x.get("resolved_by") else {**x, "resolved_by": OWNER, "outcome": "distinct",
+                                            "reason": "different people per ID documents (demo)"} for x in dups]},
+            f"resolved {sum(1 for x in dups if not x.get('resolved_by'))} possible duplicate party(ies)")
     disc = st.get("registry_discrepancies") or []
     if disc:
         await human_decision(sessions, OWNER, {"registry_discrepancies": [

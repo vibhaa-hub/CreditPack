@@ -195,7 +195,9 @@ def test_hit_disposition_and_discrepancy(app):
     async def seed():
         await record_human_decision(app.state.sessions, "cpa", "workbench", sid, "seed", {
             "case_id": "CASE-T", "owner": "Jane Smith",
-            "hits_open": [{"party": "HIT TEST PERSON", "check": "sanctions", "result": "potential_match"}],
+            "parties": [{"party_id": "P-1", "name": "Hit Test Person", "roles": ["director"], "individual": True}],
+            "hits_open": [{"party_id": "P-1", "party_name": "Hit Test Person", "check": "sanctions",
+                           "result": "potential_match"}],
             "registry_discrepancies": [{"field": "director", "issue": "on registry but not supplied", "resolved_by": None}]},
             "seed")
     with TestClient(app) as tc:
@@ -204,16 +206,63 @@ def test_hit_disposition_and_discrepancy(app):
     p = detail(fc, sid)["prereq"]["hit:0"]
     assert "REQ-032" in act(fc, sid, "disposition_hit", idx=0, disposition="false positive", rationale="", _prereq=p).json()["error"]
     assert act(fc, sid, "disposition_hit", idx=0, disposition="false positive", rationale="DOB differs", _prereq=p).json()["ok"]
-    assert detail(am, sid)["state"]["hits_open"] == []
+    d = detail(am, sid)
+    assert d["state"]["hits_open"] == [] and d["state"]["hit_dispositions"][0]["party_id"] == "P-1"
+    assert [p["party_id"] for p in d["parties"]] == ["P-0", "P-1"]
     r = act(am, sid, "resolve_discrepancy", idx=0, resolution="director resigned", _prereq=detail(am, sid)["prereq"]["disc:0"])
     assert r.json()["ok"] and detail(am, sid)["state"]["registry_discrepancies"][0]["resolved_by"].startswith("Jane Smith")
+
+
+def _seed_namesakes(app, sid, dob2=None):
+    from cpa_agents.store.runtime import record_human_decision
+    smith = lambda pid, **kw: {"party_id": pid, "name": "John Smith", "roles": ["director"], "individual": True, **kw}
+
+    async def seed():
+        await record_human_decision(app.state.sessions, "cpa", "workbench", sid, "seed", {
+            "case_id": "CASE-D", "owner": "Jane Smith",
+            "parties": [smith("P-1", dob="1958-04"), smith("P-2", roles=["shareholder"], pct=60,
+                                                           **({"dob": dob2} if dob2 else {}))],
+            "checks": [{"party_id": "P-2", "party_name": "John Smith", "check": "kyc", "result": "clear"}],
+            "possible_duplicates": [{"id": "D-1", "party_ids": ["P-1", "P-2"], "name": "John Smith",
+                                     "resolved_by": None}]}, "seed")
+    with TestClient(app) as tc:
+        tc.portal.call(seed)
+
+
+def test_owner_resolves_possible_duplicate_by_merge(app):
+    am = login(app, "jsmith")
+    sid = open_case(am, run=False)
+    _seed_namesakes(app, sid)
+    p = detail(am, sid)["prereq"]["dup:0"]
+    assert "reason" in act(am, sid, "resolve_duplicate_party", idx=0, outcome="merge", reason="", _prereq=p).json()["error"]
+    r = act(am, sid, "resolve_duplicate_party", idx=0, outcome="merge", reason="same passport", _prereq=p)
+    assert r.json()["ok"], r.text
+    st = detail(am, sid)["state"]
+    assert [x["party_id"] for x in st["parties"]] == ["P-1"] and st["parties"][0]["roles"] == ["director", "shareholder"]
+    assert st["checks"][0]["party_id"] == "P-1"
+    assert st["possible_duplicates"][0]["outcome"] == "merge" and st["possible_duplicates"][0]["resolved_by"]
+    ev = [e for e in get_store().events(sid) if e["action"] == "human_decision"][-1]
+    assert "P-1/P-2" in ev["detail"]["label"] and ev["actor"].startswith("Jane Smith")
+    r = act(am, sid, "resolve_duplicate_party", idx=0, outcome="distinct", reason="x",
+            _prereq=detail(am, sid)["prereq"]["dup:0"])
+    assert "already resolved" in r.json()["error"]
+
+
+def test_merge_with_conflicting_dob_refused_and_distinct_allowed(app):
+    am = login(app, "jsmith")
+    sid = open_case(am, run=False)
+    _seed_namesakes(app, sid, dob2="1989-11")
+    p = detail(am, sid)["prereq"]["dup:0"]
+    assert "dob" in act(am, sid, "resolve_duplicate_party", idx=0, outcome="merge", reason="r", _prereq=p).json()["error"]
+    r = act(am, sid, "resolve_duplicate_party", idx=0, outcome="distinct", reason="different DOBs", _prereq=p)
+    assert r.json()["ok"] and len(detail(am, sid)["state"]["parties"]) == 2
 
 
 WRONG_ROLE = {"disposition_hit": "jsmith", "record_cra": "jsmith", "record_manual_check": "pc2",
               "resolve_discrepancy": "fc7", "review_section": "pc2", "authorise_pricing": "jsmith",
               "authorise_exception": "jsmith", "authorise_submission": "fc7", "add_note": "ops1",
               "raise_query": "jsmith", "record_outcome": "jsmith", "resolve_query": "uw3", "update_handoff": "jsmith",
-              "explain_difference": "fc7"}
+              "explain_difference": "fc7", "resolve_duplicate_party": "fc7"}
 
 
 @pytest.mark.parametrize("action,who", list(WRONG_ROLE.items()))
@@ -227,15 +276,18 @@ def test_every_gate_action_refuses_the_wrong_role(app, action, who):
 def test_manual_check_exception_and_note(app):
     sid = open_case(login(app, "jsmith"), run=False)
     ob = login(app, "ob4")
-    assert "REQ-035" in act(ob, sid, "record_manual_check", party="Acme", check="aml").json()["error"]
-    assert act(ob, sid, "record_manual_check", party="Acme", check="aml", result="clear", tool_used="manual register",
+    assert "REQ-035" in act(ob, sid, "record_manual_check", party_id="P-0", check="aml").json()["error"]
+    r = act(ob, sid, "record_manual_check", party_id="Acme", check="aml", result="clear", tool_used="manual register",
+            evidence_ref="file 9")
+    assert r.status_code == 400 and "unknown party" in r.json()["error"]            # names are not party IDs
+    assert act(ob, sid, "record_manual_check", party_id="P-0", check="aml", result="clear", tool_used="manual register",
                evidence_ref="file 9").json()["ok"]
     fc = login(app, "fc7")
     assert "BR-E04" in act(fc, sid, "authorise_exception", rule="R2").json()["error"]
-    assert act(fc, sid, "authorise_exception", rule="R2", item="Acme/kyc", reason="group KYC on file").json()["ok"]
+    assert act(fc, sid, "authorise_exception", rule="R2", item="P-0/kyc", reason="group KYC on file").json()["ok"]
     assert act(login(app, "jsmith"), sid, "add_note", text="Call with dealer", participants="A. Director").json()["ok"]
     st = detail(ob, sid)["state"]
-    assert st["checks"][0]["manual"] and st["exceptions"][0]["approved_by"].startswith("Analyst Seven") and st["notes"]
+    assert st["checks"][0]["party_id"] == "P-0" and st["checks"][0]["manual"] and st["exceptions"][0]["approved_by"].startswith("Analyst Seven") and st["notes"]
 
 
 def test_queue_shows_each_role_its_own_items(app):
