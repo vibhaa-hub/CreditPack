@@ -9,7 +9,7 @@ from . import checks as ch
 from . import reconcile
 from .calculations import pack_completeness
 from .language import find_decision_language
-from .policy import Policy
+from .policy import NOT_CONFIGURED, Policy
 from .validity import assess
 
 # Information classes needed per DT-1 activity (REQ-008..013)
@@ -177,6 +177,20 @@ def evaluate(state: dict, policy: Policy, as_at: str | None = None) -> dict:
             done += 1
         else:
             gaps.append(_gap("R1", f"{what} missing", action))
+    # credit reference result (REQ-081): required only where policy says so; unset is a config gap
+    cr = state.get("credit_reference") or {}
+    cr_required = policy.get("credit_reference_required")
+    if cr_required is True:
+        total += 1
+        if cr:
+            done += 1
+        else:
+            gaps.append(_gap("R1", "credit reference result missing",
+                             "run the bureau search (consent to searches must be on file, REQ-012), or record "
+                             "a manual alternative with evidence (REQ-092)"))
+    elif cr_required is NOT_CONFIGURED and not cr:
+        advisories.append(_gap("R7", "no credit reference result on file; whether one is required is NOT CONFIGURED",
+                               "policy owner to set credit_reference_required in policy.yaml", "ADVISORY"))
     lr = state.get("lending_request") or {}
     pa = state.get("pricing_authorised_by")
     if pa and lr.get("preparer") and str(pa).strip().lower() == str(lr["preparer"]).strip().lower():
@@ -272,6 +286,22 @@ def evaluate(state: dict, policy: Policy, as_at: str | None = None) -> dict:
         v = assess("registry_result", reg.get("retrieved"), as_at, policy)
         if v["stale"]:
             gaps.append(_gap("R6", f"registry record past validity ({v['display']})", v["action"]))
+    if cr:
+        # age from the bureau's own as-at date (when the data was true), not when we fetched it
+        cr_date = cr.get("as_at") or cr.get("retrieved")
+        v = assess("credit_reference_result", cr_date, as_at, policy)
+        label = f"credit reference result dated {cr_date or 'undated'}"
+        if v["stale"]:
+            exc = _exception_for(state, "R6", label)
+            if exc:
+                advisories.append(_gap("R6", f"{label} past validity under authorised exception", "none",
+                                       "ADVISORY", exception=exc))
+            else:
+                gaps.append(_gap("R6", f"{label} past validity ({v['display']})",
+                                 f"{v['action']}, or record an authorised exception (BR-E04)", item=label))
+        elif v["stale"] is None:
+            advisories.append(_gap("R7", f"cannot confirm {label} is current: validity NOT CONFIGURED (OQ-06)",
+                                   "policy owner to set DT-5 validity periods", "ADVISORY"))
     for d in state.get("registry_discrepancies") or []:
         if not d.get("resolved_by"):
             gaps.append(_gap("R1", f"registry discrepancy unresolved: {d.get('field')} ({d.get('issue')})",

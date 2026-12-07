@@ -3,7 +3,7 @@ from cpa_agents.rules.policy import NOT_CONFIGURED, from_dict, load_policy
 
 def test_shipped_policy_is_all_unset():
     p = load_policy()
-    assert p.version == "0.1-unset"
+    assert p.version == "0.2-unset"
     for k in ("registry_result", "credit_reference_result", "sanctions_screening", "idv_result",
               "adverse_media", "financial_statements"):
         assert p.get(f"validity_days.{k}") is NOT_CONFIGURED

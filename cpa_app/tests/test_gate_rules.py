@@ -3,9 +3,10 @@ import copy
 from cpa_agents.rules.gate import evaluate
 from cpa_agents.rules.policy import from_dict
 
-FULL_POLICY = from_dict({"version": "full-1", "fca_regulatory_scope": "SME-defined",
+FULL_POLICY = from_dict({"version": "full-1", "fca_regulatory_scope": "SME-defined", "credit_reference_required": True,
                          "validity_days": {"financial_statements": 450, "registry_result": 90,
-                                           "sanctions_screening": 90, "idv_result": 365, "adverse_media": 90}})
+                                           "sanctions_screening": 90, "idv_result": 365, "adverse_media": 90,
+                                           "credit_reference_result": 90}})
 AS_AT = "2026-11-14"
 SEC = lambda text: {"text": text, "evidence": ["FY2025 accounts"], "reviewed": True, "label": "non-human draft"}
 
@@ -29,6 +30,7 @@ READY = {
     "lending_request": {"facility_type": "wholesale", "amount": 5_500_000, "preparer": "Jane Smith"},
     "pricing_authorised_by": "pricing-committee-2",
     "registry_record": {"retrieved": "2026-11-10"},
+    "credit_reference": {"provider": "Experian (STUB)", "score_band": "B", "as_at": "2026-11-01", "retrieved": "2026-11-10"},
 }
 
 
@@ -180,3 +182,45 @@ def test_unresolved_registry_discrepancy_blocks():
     d = [{"field": "director", "issue": "on registry but not supplied"}]
     assert "BR-D01" in _eval(registry_discrepancies=d)["gaps"][0]["action"]
     assert _eval(registry_discrepancies=[{**d[0], "resolved_by": "Jane Smith"}])["result"] == "PASS"
+
+
+def test_r1_missing_credit_reference_blocks_when_policy_requires_it():
+    r = _eval(credit_reference=None)
+    assert r["deciding_rule"] == "R1"
+    assert any(g["reason"] == "credit reference result missing" and "REQ-012" in g["action"] for g in r["gaps"])
+    assert r["mandatory_items"]["complete"] < r["mandatory_items"]["applicable"]
+
+
+def test_missing_credit_reference_is_advisory_or_ignored_per_policy():
+    data = copy.deepcopy(FULL_POLICY.data)
+    data.pop("credit_reference_required")                 # NOT CONFIGURED -> advisory, never a guess
+    st = copy.deepcopy(READY); st.pop("credit_reference")
+    r = evaluate(st, from_dict(data), AS_AT)
+    assert r["result"] == "ADVISORY" and any("credit_reference_required" in a["action"] for a in r["advisories"])
+    data["credit_reference_required"] = False             # explicitly not required -> nothing reported
+    r = evaluate(st, from_dict(data), AS_AT)
+    assert r["result"] == "PASS" and not any("credit reference" in a["reason"] for a in r["advisories"])
+
+
+def test_r6_stale_credit_reference_and_exception():
+    old = {**READY["credit_reference"], "as_at": "2026-06-01"}   # 166 days before AS_AT, validity 90
+    r = _eval(credit_reference=old)
+    assert r["deciding_rule"] == "R6"
+    gap = next(g for g in r["gaps"] if g["rule"] == "R6")
+    assert gap["item"] == "credit reference result dated 2026-06-01" and "refresh" in gap["action"]
+    exc = [{"rule": "R6", "item": gap["item"], "approved_by": "credit-manager", "reason": "refresh ordered"}]
+    assert _eval(credit_reference=old, exceptions=exc)["result"] == "ADVISORY"
+
+
+def test_credit_reference_age_uses_bureau_date_not_fetch_date():
+    fresh_fetch = {**READY["credit_reference"], "as_at": "2026-06-01", "retrieved": "2026-11-13"}
+    assert _eval(credit_reference=fresh_fetch)["deciding_rule"] == "R6"
+    undated = {"provider": "Experian (STUB)", "score_band": "B"}
+    assert _eval(credit_reference=undated)["deciding_rule"] == "R6"     # undated counts as stale
+
+
+def test_credit_reference_validity_unset_is_advisory():
+    data = copy.deepcopy(FULL_POLICY.data); data["validity_days"].pop("credit_reference_result")
+    r = evaluate(copy.deepcopy(READY), from_dict(data), AS_AT)
+    assert r["result"] == "ADVISORY"
+    assert any(a["reason"].startswith("cannot confirm credit reference result dated 2026-11-01") for a in r["advisories"])

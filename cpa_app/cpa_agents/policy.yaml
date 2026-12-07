@@ -1,7 +1,7 @@
 # Governed policy parameters (BR-G05). Owned by the policy owner, versioned, never fixed in code.
 # A value of null means NOT CONFIGURED: rules report it as a configuration gap and never guess.
 # Bump `version` on every change; gate results record the version they were evaluated under.
-version: "0.1-unset"
+version: "0.2-unset"
 owner: "TBC (Credit policy / Financial Crime Compliance)"
 
 validity_days:            # DT-5, OQ-06: maximum age of information before it is stale
@@ -35,6 +35,8 @@ reconciliation:
   date_window_days: null   # REQ-044: how close two dates must be for figures at those dates to be compared
                            #   (our drawn exposure vs borrowings in the accounts; stock valuation vs stock)
 
+credit_reference_required: null   # REQ-081: true = a missing bureau result blocks submission (R1);
+                                  #   false = not required; null = NOT CONFIGURED (advisory only)
 recency_window_days: null   # REQ-006: how recent a closed case still counts as related
 escalation_criteria: null   # REQ-037, OQ-02: when a check result is escalated to Financial Crime Compliance
 fca_regulatory_scope: null  # REQ-030, OQ-01: which FCA regulatory checks apply
