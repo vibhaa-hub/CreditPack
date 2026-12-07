@@ -94,7 +94,7 @@ def offline_providers() -> dict:
             "provider": "UK Sanctions List (FCDO/OFSI)",
         }
 
-    def media(party: str) -> dict:
+    def media(party: str, registered_number: str = "") -> dict:
         hit = (party or "").strip().upper() == "HIT TEST PERSON"
         hits = [{"source": "Google News UK RSS", "title": "Hit Test Person fraud investigation",
                  "url": "https://example.test/hit"}] if hit else []

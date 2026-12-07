@@ -29,8 +29,8 @@ def sanctions(party: str) -> dict:
     return _uk_sanctions.lookup(party)
 
 
-def adverse_media(party: str) -> dict:
-    return _adverse_media.lookup(party)
+def adverse_media(party: str, registered_number: str = "") -> dict:
+    return _adverse_media.lookup(party, registered_number=registered_number)
 
 
 def credit_reference(registered_number: str) -> dict:

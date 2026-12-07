@@ -242,30 +242,85 @@ def test_uk_sanctions_streams_into_sqlite_and_reuses_cache(tmp_path):
 def test_adverse_media_and_credit_reference_providers(monkeypatch):
     companies_house.clear_cache()
     monkeypatch.setenv("COMPANIES_HOUSE_API_KEY", "test-free-key")
+    seen_queries: list[tuple[str, str]] = []
 
     def media_handler(req: httpx.Request) -> httpx.Response:
         host = req.url.host
+        seen_queries.append((req.url.path, str(req.url.params)))
         if "companieshouse" in host:
             return httpx.Response(200, json={"items": [{"title": "BADACTOR, John Paul", "links": {"self": "/disqualified-officers/natural/xyz"}}]})
         if "thegazette" in host:
+            if req.url.path == "/company/00365335/data.json":
+                return httpx.Response(200, headers={"content-type": "application/json"}, json={
+                    "entry": [
+                        # Benign corporate share buyback notice (2602) -> must NOT be flagged as insolvency
+                        {
+                            "id": "https://www.thegazette.co.uk/id/notice/4000000",
+                            "f:notice-code": {"#text": "2602"},
+                            "category": {"@term": "Redemption or purchase of own shares out of capital"},
+                            "published": "2021-04-01T09:00:00",
+                            "title": "WILKO LIMITED",
+                        },
+                        # Insolvency notice after shell company renamed -> MUST be caught via company number!
+                        {
+                            "id": "https://www.thegazette.co.uk/id/notice/5000001",
+                            "f:notice-code": {"#text": "2443"},
+                            "category": {"@term": "Appointment of Liquidators"},
+                            "published": "2025-08-28T10:00:00",
+                            "title": "WL REALISATIONS (2023) LIMITED",
+                        },
+                    ]
+                })
             return httpx.Response(202, text="", headers={"content-type": "text/html"})
         if "news.google.com" in host:
-            rss = '<?xml version="1.0"?><rss version="2.0"><channel><item><title>John Paul Badactor convicted in dealership fraud probe</title><link>https://example.com/news/1</link></item></channel></rss>'
+            q_param = req.url.params.get("q") or ""
+            if '"Lookers"' in q_param and '"Lookers Limited"' not in q_param:
+                rss = '<?xml version="1.0"?><rss version="2.0"><channel><item><title>Former Lookers accountant jailed for dealership fraud</title><link>https://example.com/news/lookers</link><pubDate>Fri, 11 Sep 2026 10:00:00 GMT</pubDate></item></channel></rss>'
+            else:
+                # Headline omits middle name "Paul" -> still matches 3-token individual "John Paul Badactor"
+                rss = '<?xml version="1.0"?><rss version="2.0"><channel><item><title>John Badactor convicted in dealership fraud probe</title><link>https://example.com/news/1</link><pubDate>Mon, 14 Sep 2026 09:00:00 GMT</pubDate></item></channel></rss>'
             return httpx.Response(200, text=rss, headers={"content-type": "application/xml"})
         return httpx.Response(404)
 
     r_hit = adverse_media.lookup("John Paul Badactor", transport=httpx.MockTransport(media_handler))
     assert r_hit["result"] == "potential_match" and len(r_hit["hits"]) == 2
-    assert "The Gazette (Insolvency)" not in r_hit["sources_searched"]
+    assert not any("The Gazette" in s for s in r_hit["sources_searched"])
     assert adverse_media.lookup("Vertu Motors plc", transport=httpx.MockTransport(media_handler))["result"] == "clear"
+
+    # Company-number Gazette lookup catches renamed insolvent shell and ignores non-adverse 2602 notice
+    r_co = adverse_media.lookup("Wilko Limited", registered_number="365335", transport=httpx.MockTransport(media_handler))
+    assert r_co["result"] == "potential_match"
+    assert "The Gazette (Company Number)" in r_co["sources_searched"]
+    gaz_hits = [h for h in r_co["hits"] if "The Gazette" in h["source"]]
+    assert len(gaz_hits) == 1
+    assert "Appointment of Liquidators" in gaz_hits[0]["title"] and "WL REALISATIONS" in gaz_hits[0]["title"]
+    assert gaz_hits[0]["url"] == "https://www.thegazette.co.uk/notice/5000001"
+
+    # Google News RSS strips "Limited" from quoted corporate search phrase
+    r_lookers = adverse_media.lookup("Lookers Limited", transport=httpx.MockTransport(media_handler))
+    assert r_lookers["result"] == "potential_match"
+    assert any("Lookers accountant jailed" in h["title"] for h in r_lookers["hits"])
 
     monkeypatch.setenv("CPA_CREDIT_REFERENCE_MODE", "public_proxy")
     proxy_tr = httpx.MockTransport(
         lambda req: httpx.Response(200, json={"entry": []}, headers={"content-type": "application/json"})
-        if "thegazette" in req.url.host else _ch_transport().handle_request(req)
+        if req.url.path == "/company/05984855/data.json" else _ch_transport().handle_request(req)
     )
     cr = credit_reference.lookup("05984855", transport=proxy_tr)
     assert cr["record"]["risk_band"] == "low_public_risk" and cr["record"]["charges_outstanding"] == 1
+    assert cr["record"]["gazette_insolvency_notices"] == 0 and cr["record"]["gazette_status"] == "checked"
+
+    adverse_proxy_tr = httpx.MockTransport(
+        lambda req: httpx.Response(
+            200,
+            headers={"content-type": "application/json"},
+            json={"entry": {"id": "https://www.thegazette.co.uk/id/notice/2948343", "f:notice-code": {"#text": "2452"}, "category": {"@term": "Winding-Up Orders"}, "title": "VERTU TEST"}},
+        )
+        if req.url.path == "/company/05984855/data.json" else _ch_transport().handle_request(req)
+    )
+    cr_adv = credit_reference.lookup("05984855", transport=adverse_proxy_tr)
+    assert cr_adv["record"]["risk_band"] == "adverse_public_notice" and cr_adv["record"]["gazette_insolvency_notices"] == 1
+
     assert credit_reference.lookup("99999999", transport=proxy_tr)["record"] is None
     monkeypatch.setenv("CPA_CREDIT_REFERENCE_MODE", "unavailable")
     assert credit_reference.lookup("05984855", transport=proxy_tr)["reason"] == "mode_unavailable"

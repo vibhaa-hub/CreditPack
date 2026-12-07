@@ -31,14 +31,30 @@ def sanctions_screen(party: str, tool_context: ToolContext) -> dict:
     return out
 
 
+def _resolve_party_reg_number(st: dict, clean_party: str) -> str:
+    target = ch.canon_party(clean_party)
+    if target and target == ch.canon_party(st.get("dealer_name") or ""):
+        return (st.get("registered_number") or "").strip()
+    for p in st.get("parties") or []:
+        if ch.canon_party(p.get("name") or "") == target and p.get("registered_number"):
+            return str(p["registered_number"]).strip()
+    return ""
+
+
 def adverse_media_search(party: str, tool_context: ToolContext) -> dict:
     """Public adverse-media and disqualification search for one party via external-adapters.
+    Uses the case's registered company number on The Gazette when screening the dealer entity.
     Any adverse signal returns potential_match with source references for human disposition."""
-    clean_party = _resolve_party_name(S(tool_context), party)
-    r = adapters.lookup("adverse_media", party=clean_party)    # external-adapters LDU
+    st = S(tool_context)
+    clean_party = _resolve_party_name(st, party)
+    reg_num = _resolve_party_reg_number(st, clean_party)
+    params = {"party": clean_party, **({"registered_number": reg_num} if reg_num else {})}
+    r = adapters.lookup("adverse_media", **params)             # external-adapters LDU
     out = {"status": "ok", "party": clean_party, "result": r["result"],
            "sources_searched": r.get("sources_searched", []),
            "provider": r.get("provider", "Public Adverse Media"), "date": today()}
+    if reg_num:
+        out["registered_number"] = reg_num
     if r.get("hits"):
         out["hits"] = r["hits"]
     return out

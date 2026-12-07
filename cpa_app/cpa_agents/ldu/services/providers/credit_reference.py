@@ -3,54 +3,36 @@
 Replaces the commercial credit-bureau stub without requiring paid Experian/Equifax API contracts:
 - `public_proxy` (default): combines Companies House statutory credit-risk signals (company status,
   outstanding charges/mortgages, insolvency cases, overdue accounts, overdue confirmation statement)
-  with *The Gazette* insolvency notices when reachable, clearly attributed as public registry indicators.
+  with *The Gazette*'s dedicated company-number notice endpoint (`/company/{registered_number}/data.json`),
+  clearly attributed as public registry indicators.
 - `unavailable`: returns `record: None` so `tools/bureau.py` triggers the manual credit report upload
   path (`REQ-092`).
 """
 from __future__ import annotations
 
 import os
-import urllib.parse
 from datetime import date
 from typing import Any
 
 import httpx
 
 from . import companies_house
-from ._http import make_client
-from .adverse_media import DEFAULT_GAZETTE_URL
+from .adverse_media import query_gazette_company
 
 PROVIDER_NAME = "UK Public Registry Indicators (Companies House / The Gazette)"
 
 
-def _gazette_notice_count(registered_number: str, company_name: str,
-                          transport: httpx.BaseTransport | None) -> tuple[int | None, str]:
-    gazette_url = (os.getenv("CPA_GAZETTE_URL") or DEFAULT_GAZETTE_URL).strip()
-    if not gazette_url:
-        return None, "disabled"
-    params = urllib.parse.urlencode({"text": f'"{registered_number}"', "results-page-size": "10"})
-    try:
-        with make_client(transport=transport, timeout=6.0, headers={"Accept": "application/json"}) as client:
-            r = client.get(f"{gazette_url}?{params}")
-            if r.status_code != 200 or "json" not in (r.headers.get("content-type") or "").lower():
-                return None, "unavailable"
-            payload = r.json()
-    except (httpx.HTTPError, ValueError):
-        return None, "unavailable"
-
-    entries = payload.get("entry") if isinstance(payload, dict) else None
-    if isinstance(entries, dict):
-        entries = [entries]
-    if not isinstance(entries, list):
-        return 0, "checked"
-    num_low = registered_number.lower()
-    name_low = (company_name or "").lower()
-    matched = sum(
-        1 for e in entries
-        if num_low in f"{e.get('title', '')} {e.get('content', '')}".lower()
-        or (name_low and name_low in f"{e.get('title', '')} {e.get('content', '')}".lower())
-    )
-    return matched, "checked"
+def _gazette_company_notices(
+    registered_number: str,
+    transport: httpx.BaseTransport | None,
+) -> tuple[int | None, str, list[dict[str, str]]]:
+    gazette_cfg = os.getenv("CPA_GAZETTE_URL")
+    if gazette_cfg is not None and not gazette_cfg.strip():
+        return None, "disabled", []
+    ok, hits = query_gazette_company(registered_number, transport=transport)
+    if not ok:
+        return None, "unavailable", []
+    return len(hits), "checked", hits[:3]
 
 
 def lookup(registered_number: str, *, transport: httpx.BaseTransport | None = None) -> dict[str, Any]:
@@ -65,7 +47,6 @@ def lookup(registered_number: str, *, transport: httpx.BaseTransport | None = No
 
     entity = ch_rec.get("entity") or {}
     company_num = entity.get("registered_number") or (registered_number or "").strip()
-    company_name = entity.get("name") or ""
     status = (ch_rec.get("status") or "unknown").lower()
     accounts_overdue = bool(ch_rec.get("accounts_overdue"))
     cs_overdue = bool(ch_rec.get("confirmation_statement_overdue"))
@@ -75,7 +56,7 @@ def lookup(registered_number: str, *, transport: httpx.BaseTransport | None = No
     charges_total = int(charges.get("total") or 0)
     charges_outstanding = int(charges.get("outstanding") or 0)
 
-    gaz_count, gaz_status = _gazette_notice_count(company_num, company_name, transport)
+    gaz_count, gaz_status, gaz_notices = _gazette_company_notices(company_num, transport)
 
     if status != "active" or has_insolvency or (gaz_count is not None and gaz_count > 0):
         risk_band = "adverse_public_notice"
@@ -101,4 +82,6 @@ def lookup(registered_number: str, *, transport: httpx.BaseTransport | None = No
         "gazette_status": gaz_status,
         "as_at": date.today().isoformat(),
     }
+    if gaz_notices:
+        record["gazette_notices"] = gaz_notices
     return {"record": record, "provider": PROVIDER_NAME}
