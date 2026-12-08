@@ -9,14 +9,13 @@ from cpa_agents.ldu.manifest import get_manifest
 
 TOOLS = Path(__file__).resolve().parents[1] / "cpa_agents" / "tools"
 
-# Which agent LDU owns each tool module.
-OWNER = {"intake": "intake-agent", "entity": "entity-agent", "documents": "evidence-agent",
-         "bureau": "master-data-agent", "diligence": "due-diligence-agent", "financial": "financial-agent",
-         "narrative": "narrative-agent", "assembly": "pack-agent", "post_approval": "post-approval-agent"}
+# Which agent LDU owns each tool module: declared in the manifest (`tool_modules`).
+OWNER = get_manifest().tool_owner
 SHARED = {"rules", "store", "ldu", "files", "_common", "policy", "extract"}           # relative imports allowed from any tool module
 
-# Agents using a tool owned by another LDU. Allowed only for read-only tools (no state writes).
-CROSS_LDU_TOOLS = {("gap_consolidator", "check_register")}
+# Tools an agent may use although another LDU owns them: the owner's `shared_tools` in the manifest
+# (read-only tools only). Checked below against the agents that actually cross.
+SHARED_TOOLS = {t for u in get_manifest().ldus.values() for t in u.shared_tools}
 
 
 def violations(module: str, source: str) -> list[str]:
@@ -48,13 +47,13 @@ def test_tool_module_imports_stay_inside_its_ldu(module):
 
 def test_checker_catches_a_cross_import():
     assert violations("narrative", "from .diligence import sanctions_screen\n") == \
-        ["narrative imports tools.diligence (due-diligence-agent)"]
+        ["narrative imports tools.diligence (due-diligence)"]
     assert violations("narrative", "from . import financial\n") == ["narrative imports tools.financial"]
     assert violations("intake", "from ..mesh import agents\n") == \
         ["intake imports cpa_agents.mesh, which is not a shared library"]
 
 
-def test_agents_use_only_their_ldus_tools_except_listed():
+def test_agents_use_only_their_ldus_tools_except_shared():
     from cpa_agents.mesh.agents import build
     from fakes import factory
     m = get_manifest()
@@ -65,4 +64,5 @@ def test_agents_use_only_their_ldus_tools_except_listed():
             mod = t.__module__.rsplit(".", 1)[-1]
             if OWNER.get(mod, home) != home:
                 crossing.add((name, t.__name__))
-    assert crossing == CROSS_LDU_TOOLS
+    assert crossing == {("gap_consolidator_agent", "check_register")}
+    assert {t for _, t in crossing} <= SHARED_TOOLS

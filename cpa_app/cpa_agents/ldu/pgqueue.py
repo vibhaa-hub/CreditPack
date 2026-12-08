@@ -284,3 +284,8 @@ class PostgresQueue(StepQueue):
     def queued_ldus(self) -> set[str]:
         with self.engine.connect() as c:
             return set(c.execute(select(step_jobs.c.ldu).where(step_jobs.c.state == QUEUED).distinct()).scalars())
+
+    def unfinished_ldus(self) -> set[str]:
+        with self.engine.connect() as c:
+            return set(c.execute(select(step_jobs.c.ldu).where(step_jobs.c.state.in_((QUEUED, CLAIMED)))
+                                 .distinct()).scalars())

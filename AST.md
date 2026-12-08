@@ -1,7 +1,7 @@
 ``
 CreditPackAssessmentProcess (Root)
 │
-├── [DU-01] RequestIntakeAndTriageUnit (Deployable Unit 1 / P-01 | Domain: DOM-01 Origination)
+├── [CAP-01] RequestIntakeAndTriageUnit (Capability 1 / P-01 | Domain: DOM-01 Origination)
 │   ├── Ingress: POST /api/v1/cases/intake | Event: dealer.referral.received
 │   ├── Sequence: IntakePipeline
 │   │   ├── Activity: RegisterCreditRequest
@@ -54,7 +54,7 @@ CreditPackAssessmentProcess (Root)
 │   └── ControlGate: IBVC-01-G1 (Intake Requirement Set Confirmed)
 │       └── Condition: Case type classified, accountable owner assigned, and dynamic checklist generated.
 │
-├── [DU-02] DealerInformationGatheringUnit (Deployable Unit 2 / P-02 | Domain: DOM-06 Evidence Management)
+├── [CAP-02] DealerInformationGatheringUnit (Capability 2 / P-02 | Domain: DOM-06 Evidence Management)
 │   ├── Ingress: POST /api/v1/cases/{id}/documents | Event: case.registered
 │   ├── ParallelFanOut: MultiFormatIngestion (Joins when all parallel streams complete)
 │   │   ├── Activity: IngestLegalEntityData
@@ -126,7 +126,7 @@ CreditPackAssessmentProcess (Root)
 │           ├── REQ-019: Retrieve and display existing relationship data before requesting items again.
 │           └── BR-E06: Information already held and within policy validity must be reused, not requested again.
 │
-├── [DU-03] EntityOwnershipVerificationUnit (Deployable Unit 3 / P-03 | Domain: DOM-02 Due Diligence)
+├── [CAP-03] EntityOwnershipVerificationUnit (Capability 3 / P-03 | Domain: DOM-02 Due Diligence)
 │   ├── Ingress: POST /api/v1/verify/entity | Event: dealer.data.ingested
 │   ├── Sequence: RegistryReconciliationPipeline
 │   │   ├── Activity: FetchExternalRegistryData
@@ -172,7 +172,7 @@ CreditPackAssessmentProcess (Root)
 │   └── ControlGate: IBVC-04-G1 / IBVC-07-G1 (Ownership Reconciled & UBOs Confirmed)
 │       └── Condition: 100% of entity details match registry or have approved discrepancy resolutions; UBOs confirmed.
 │
-├── [DU-04] DueDiligenceScreeningUnit (Deployable Unit 4 / P-04 | Domain: DOM-02 Financial Crime Compliance)
+├── [CAP-04] DueDiligenceScreeningUnit (Capability 4 / P-04 | Domain: DOM-02 Financial Crime Compliance)
 │   ├── Ingress: POST /api/v1/screening/execute | Event: entity.verified
 │   ├── ParallelFanOut: FinancialCrimeChecks (Joins when all 5 checks complete)
 │   │   ├── Activity: ExecuteSanctionsScreening
@@ -259,7 +259,7 @@ CreditPackAssessmentProcess (Root)
 │   └── ControlGate: IBVC-01-G2 / DT-3 (Zero Undispositioned Hits & Valid CRA)
 │       └── Condition: 100% of mandatory checks complete, 0 undispositioned hits, and CRA rating recorded.
 │
-├── [DU-05] FinancialSpreadingAnalysisUnit (Deployable Unit 5 / P-05 | Domain: DOM-03 Credit Analysis)
+├── [CAP-05] FinancialSpreadingAnalysisUnit (Capability 5 / P-05 | Domain: DOM-03 Credit Analysis)
 │   ├── Ingress: POST /api/v1/financials/spread | Event: dealer.data.ingested
 │   ├── Sequence: SpreadingAndAnalyticsPipeline
 │   │   ├── Activity: NormaliseFinancialStatements
@@ -352,7 +352,7 @@ CreditPackAssessmentProcess (Root)
 │   │
 │   └── OutputPayload: FullySpreadingAnalyticsSet (Normalised accounts, credit ratios, trend graphs, exposure profile)
 │
-├── [DU-06] CreditApplicationAuthoringUnit (Deployable Unit 6 / P-06 | Domain: DOM-03 Credit Analysis)
+├── [CAP-06] CreditApplicationAuthoringUnit (Capability 6 / P-06 | Domain: DOM-03 Credit Analysis)
 │   ├── Ingress: POST /api/v1/pack/author | Event: financials.normalised
 │   ├── Sequence: TemplateAuthoringPipeline
 │   │   ├── Activity: PopulateFCACreditTemplateQuantitativeData
@@ -434,7 +434,7 @@ CreditPackAssessmentProcess (Root)
 │   └── ControlGate: IBVC-01-G3 (Narrative Human-Reviewed & Numbers Cross-Reconciled)
 │       └── Condition: 100% of narrative assertions accepted/edited by AM, template passes cross-section validation.
 │
-├── [DU-07] LendingRequestPricingUnit (Deployable Unit 7 / P-07 | Domain: DOM-03 Credit Analysis)
+├── [CAP-07] LendingRequestPricingUnit (Capability 7 / P-07 | Domain: DOM-03 Credit Analysis)
 │   ├── Ingress: POST /api/v1/pricing/structure | Event: template.populated
 │   ├── Sequence: PricingAndStructuringPipeline
 │   │   ├── Activity: FormulateFacilityRequest
@@ -475,7 +475,7 @@ CreditPackAssessmentProcess (Root)
 │   └── ControlGate: GATE-07 (Segregation of Duties Pricing Signoff)
 │       └── Condition: Commercial terms and pricing approved by an independent authorized role distinct from the preparer.
 │
-├── [DU-08] CreditSubmissionGatewayUnit (Deployable Unit 8 / P-08 | Domain: DOM-03 Credit Assessment)
+├── [CAP-08] CreditSubmissionGatewayUnit (Capability 8 / P-08 | Domain: DOM-03 Credit Assessment)
 │   ├── Ingress: POST /api/v1/pack/submit | Event: pricing.terms_approved
 │   ├── Sequence: SubmissionOrchestrationPipeline
 │   │   ├── Activity: AssembleDecisionReadyCreditPack
@@ -552,12 +552,12 @@ CreditPackAssessmentProcess (Root)
 │   │   │       │   └── Rules:
 │   │   │       │       ├── REQ-066: Record outcome received from Credit with date and Credit reference.
 │   │   │       │       └── BR-G01: Strict recording of human underwriter outcome.
-│   │   │       └── RouteForward: If status == Approved -> Initiate [DU-09] PostApprovalFulfillmentUnit.
+│   │   │       └── RouteForward: If status == Approved -> Initiate [CAP-09] PostApprovalFulfillmentUnit.
 │   │
 │   └── ControlGate: IBVC-01-G4 (Independent Underwriting Approval Recorded)
 │       └── Condition: Binding credit decision officially registered from Credit Underwriting.
 │
-├── [DU-09] PostApprovalFulfillmentUnit (Deployable Unit 9 / P-09 | Domain: DOM-05 Operations & Funding)
+├── [CAP-09] PostApprovalFulfillmentUnit (Capability 9 / P-09 | Domain: DOM-05 Operations & Funding)
 │   ├── Ingress: POST /api/v1/fulfillment/start | Event: credit.outcome_recorded
 │   ├── Sequence: FulfillmentOrchestrationPipeline
 │   │   ├── Activity: InitiateDownstreamHandoffs
@@ -639,7 +639,7 @@ CreditPackAssessmentProcess (Root)
 │   └── ControlGate: GATE-09 (All Conditions Satisfied Prior to Funding Activation)
 │       └── Condition: Legal executed, direct debit active, platform configured, and 100% conditions satisfied.
 │
-├── [DU-10] PeriodicLifecycleReviewUnit (Deployable Unit 10 / P-10 | Domain: DOM-01 Origination)
+├── [CAP-10] PeriodicLifecycleReviewUnit (Capability 10 / P-10 | Domain: DOM-01 Origination)
 │   ├── Ingress: CRON: CadenceSchedule | Event: operational_funding.enabled | Event: dealer.trigger_event.detected
 │   ├── Sequence: MonitoringAndReviewPipeline
 │   │   ├── Activity: ComputeNextPeriodicReviewDate
@@ -692,9 +692,9 @@ CreditPackAssessmentProcess (Root)
 │   │       └── Rules:
 │   │           └── REQ-078: Retain the complete history of every review for each dealer relationship.
 │   │
-│   └── ReEntryLink: Feeds review pack into [DU-04] and [DU-08] for refreshed underwriting assessment.
+│   └── ReEntryLink: Feeds review pack into [CAP-04] and [CAP-08] for refreshed underwriting assessment.
 │
-├── [DU-11] MasterDataReuseUnit (Deployable Unit 11 / P-11 | Domain: DOM-06 Shared Master Data Service)
+├── [CAP-11] MasterDataReuseUnit (Capability 11 / P-11 | Domain: DOM-06 Shared Master Data Service)
 │   ├── Ingress: GET /api/v1/master/dealer/{id} | POST /api/v1/master/resolve
 │   ├── ServicePipeline: MasterEntityCurator
 │   │   ├── Activity: ResolveCanonicalDealerIdentity
@@ -736,9 +736,9 @@ CreditPackAssessmentProcess (Root)
 │   │           ├── REQ-083: Flag unreadable documents and allow readable alternative upload or manual transcription.
 │   │           └── BR-U05: User can record a manual alternative when an automated source is unavailable.
 │   │
-│   └── DataContract: Exposes gRPC/REST APIs to all other Deployable Units for deduplicated, validated entity data.
+│   └── DataContract: Exposes gRPC/REST APIs to all other capabilities for deduplicated, validated entity data.
 │
-└── [DU-12] GovernanceAuditTelemetryUnit (Deployable Unit 12 / P-12 | Domain: DOM-08 Risk, Governance & BI)
+└── [CAP-12] GovernanceAuditTelemetryUnit (Capability 12 / P-12 | Domain: DOM-08 Risk, Governance & BI)
     ├── Ingress: EventStream: All Domain Events (*) | GET /api/v1/reports/telemetry
     ├── SubPipeline: CrossCuttingSecurityAndAudit
     │   ├── Activity: EnforceRoleBasedAccessControlAndMinimisation

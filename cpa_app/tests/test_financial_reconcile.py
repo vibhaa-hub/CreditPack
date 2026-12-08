@@ -15,7 +15,7 @@ POLICY = from_dict({"version": "t", "financial_basis_precedence": ["audited", "u
 
 @pytest.fixture
 def case(store):
-    ctx = fake_ctx(session_id="fr-1", agent="document_ingestion")
+    ctx = fake_ctx(session_id="fr-1", agent="document_ingestion_agent")
     t.register_case("Acme Motors Ltd", "01234567", ["increased borrowing request"], "OEM partner", "Jane Smith", ctx)
     t.get_requirement_checklist(ctx)
     return ctx
@@ -34,7 +34,7 @@ def test_management_accounts_do_not_overwrite_audited_in_either_order(case):
     assert [s["figures"]["net_profit"] for s in st["financial_statements"]] == [310_000]
     assert st["financial_statements"][0]["basis"] == "audited" and st["financial_statements"][0]["alternatives"]
 
-    ctx = fake_ctx(session_id="fr-2", agent="document_ingestion")
+    ctx = fake_ctx(session_id="fr-2", agent="document_ingestion_agent")
     t.register_case("Acme Motors Ltd", "01234567", ["increased borrowing request"], "OEM partner", "Jane Smith", ctx)
     t.record_financial_statement("2025-12-31", False, "GBP", "FY2025 MI", ctx, basis="management", net_profit=355_000)
     t.record_financial_statement("2025-12-31", True, "GBP", "FY2025 audited", ctx, net_profit=310_000)

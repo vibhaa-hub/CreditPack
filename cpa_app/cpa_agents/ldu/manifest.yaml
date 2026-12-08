@@ -1,6 +1,8 @@
 # Least Deployable Units (LDUs). See openspec/changes/split-into-least-deployable-units.
 # Every agent built by cpa_agents.mesh.agents.build() must appear in exactly one active agent LDU.
 # kind: agent (worker hosting agents) | api (HTTP service) | worker (non-LLM code) | static (UI bundle)
+# tool_modules: the cpa_agents/tools modules this LDU owns. shared_tools: read-only tools of this LDU that
+# agents in other LDUs may use.
 # parallel: agents that run alongside others and write shared keys to their own `<key>@<agent>` partition.
 # concurrency: max concurrent model calls per replica. max_attempts: tries per model call on rate-limit,
 # timeout and server errors. model: overrides CPA_MODEL for this LDU (null = global). Each can be
@@ -11,44 +13,47 @@ ldus:
   workbench-ui:
     kind: static
     status: active
-    ast_units: []
+    capabilities: []
     components: [workbench/frontend/dist]
 
   workbench-api:
     kind: api
     status: active
-    ast_units: [DU-01, DU-02, DU-03, DU-04, DU-06, DU-07, DU-08, DU-09]   # their human gates
+    capabilities: [CAP-01, CAP-02, CAP-03, CAP-04, CAP-06, CAP-07, CAP-08, CAP-09]   # their human gates
     components: [workbench.app, workbench.permissions, workbench.users, workbench.gates]
 
   case-orchestrator:
     kind: worker
     status: active
-    ast_units: []                    # Arch 3.2 Credit Pack Orchestrator
+    capabilities: []                    # Arch 3.2 Credit Pack Orchestrator
     components: [cpa_agents.mesh.orchestrator]
 
-  intake-agent:
+  intake:
     kind: agent
     status: active
-    ast_units: [DU-01]
-    agents: [intake_classifier]
+    capabilities: [CAP-01]
+    agents: [intake_classifier_agent]
+    tool_modules: [intake]
     concurrency: 4
     max_attempts: 4
     model: null
 
-  entity-agent:
+  entity:
     kind: agent
     status: active
-    ast_units: [DU-03]
-    agents: [entity_structure]
+    capabilities: [CAP-03]
+    agents: [entity_structure_agent]
+    tool_modules: [entity]
     concurrency: 4
     max_attempts: 4
     model: null
 
-  evidence-agent:
+  evidence:
     kind: agent
     status: active
-    ast_units: [DU-02]
-    agents: [document_ingestion, gap_consolidator]
+    capabilities: [CAP-02]
+    agents: [document_ingestion_agent, gap_consolidator_agent]
+    tool_modules: [documents]
     concurrency: 4
     max_attempts: 4
     model: null
@@ -56,24 +61,27 @@ ldus:
   document-extraction:
     kind: api
     status: active
-    ast_units: [DU-02]
+    capabilities: [CAP-02]
     components: [cpa_agents.tools.documents.extract_text]
 
-  master-data-agent:
+  master-data:
     kind: agent
     status: active
-    ast_units: [DU-11]
-    agents: [bureau_external]
+    capabilities: [CAP-11]
+    agents: [bureau_external_agent]
+    tool_modules: [bureau]
     concurrency: 4
     max_attempts: 4
     model: null
 
-  due-diligence-agent:
+  due-diligence:
     kind: agent
     status: active
-    ast_units: [DU-04]
-    agents: [dd_sanctions, dd_identity, dd_adverse_media, dd_summary]
-    parallel: [dd_sanctions, dd_identity, dd_adverse_media]
+    capabilities: [CAP-04]
+    agents: [dd_sanctions_agent, dd_identity_agent, dd_adverse_media_agent, dd_summary_agent]
+    tool_modules: [diligence]
+    shared_tools: [check_register]  # read-only; also used by gap_consolidator_agent
+    parallel: [dd_sanctions_agent, dd_identity_agent, dd_adverse_media_agent]
     concurrency: 4
     max_attempts: 4
     model: null
@@ -81,42 +89,46 @@ ldus:
   external-adapters:
     kind: api
     status: active
-    ast_units: [DU-03, DU-04, DU-11]
+    capabilities: [CAP-03, CAP-04, CAP-11]
     components: [companies_house, sanctions, adverse_media, credit_reference]
 
-  financial-agent:
+  financial:
     kind: agent
     status: active
-    ast_units: [DU-05]
-    agents: [financial_analysis]
+    capabilities: [CAP-05]
+    agents: [financial_analysis_agent]
+    tool_modules: [financial]
     concurrency: 4
     max_attempts: 4
     model: null
 
-  narrative-agent:
+  narrative:
     kind: agent
     status: active
-    ast_units: [DU-06]
-    agents: [nd_business_background, nd_management_assessment, nd_conduct_performance, nd_security_esg, nd_critic]
-    parallel: [nd_business_background, nd_management_assessment, nd_conduct_performance, nd_security_esg]
+    capabilities: [CAP-06]
+    agents: [nd_business_background_agent, nd_management_assessment_agent, nd_conduct_performance_agent, nd_security_esg_agent, nd_critic_agent]
+    tool_modules: [narrative]
+    parallel: [nd_business_background_agent, nd_management_assessment_agent, nd_conduct_performance_agent, nd_security_esg_agent]
     concurrency: 4
     max_attempts: 4
     model: null
 
-  pack-agent:
+  pack:
     kind: agent
     status: active
-    ast_units: [DU-07, DU-08]
-    agents: [pack_request, pack_validation, pack_transmit]
+    capabilities: [CAP-07, CAP-08]
+    agents: [pack_request_agent, pack_validation_agent, pack_transmit_agent]
+    tool_modules: [assembly]
     concurrency: 4
     max_attempts: 4
     model: null
 
-  post-approval-agent:
+  post-approval:
     kind: agent
     status: active
-    ast_units: [DU-09, DU-10]
-    agents: [post_approval]
+    capabilities: [CAP-09, CAP-10]
+    agents: [post_approval_agent]
+    tool_modules: [post_approval]
     concurrency: 4
     max_attempts: 4
     model: null
@@ -124,11 +136,11 @@ ldus:
   review-scheduler:
     kind: worker
     status: planned
-    ast_units: [DU-10]
+    capabilities: [CAP-10]
     components: []
 
   telemetry:
     kind: worker
     status: planned
-    ast_units: [DU-12]
+    capabilities: [CAP-12]
     components: []

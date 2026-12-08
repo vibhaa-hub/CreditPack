@@ -1,5 +1,5 @@
 # One image for every LDU; the LDU name is the command argument:
-#   docker run cpa-app due-diligence-agent
+#   docker run cpa-app due-diligence
 # (see docker-compose.yml, which runs one service per active LDU).
 
 # ---- the React UI bundle ----

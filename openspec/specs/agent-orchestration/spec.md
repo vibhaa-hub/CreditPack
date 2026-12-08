@@ -42,7 +42,7 @@ Agents that run at the same time SHALL write shared list and dict keys to their 
 - **THEN** after the merge, the shared checks list contains both records
 
 #### Scenario: Parallel agents in separate processes
-- **WHEN** the four narrative drafters run at the same time on different `narrative-agent` replicas, each saving its section
+- **WHEN** the four narrative drafters run at the same time on different `narrative` replicas, each saving its section
 - **THEN** after the merge, all four sections are present, and no replica's session write overwrites another's
 
 ### Requirement: One background run per case

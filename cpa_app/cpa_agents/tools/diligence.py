@@ -81,8 +81,7 @@ def record_check_result(party_id: str, check: str, result: str, tool_used: str, 
     if o["opens_hit"]:
         append(st, "hits_open", dict(party_id=p["party_id"], party_name=p["name"], check=check, result=o["outcome"],
                                      evidence_ref=evidence_ref), tool_context)
-    if o["halts_case"]:
-        st["case_halted"] = True
+    # a halting outcome halts the case through its open hit (rules.checks.halted), not a shared flag
     return {"status": "ok", "party_id": p["party_id"], "dt3_action": o["action"], "case_effect": o["case_effect"],
             "hit_opened": o["opens_hit"]}
 

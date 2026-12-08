@@ -51,7 +51,7 @@ def ldu_mode(request, monkeypatch):
 
 @pytest.fixture
 def case(store):
-    ctx = fake_ctx(session_id="fl-1", agent="document_ingestion")
+    ctx = fake_ctx(session_id="fl-1", agent="document_ingestion_agent")
     t.register_case("Acme Motors Ltd", "01234567", ["increased borrowing request"], "OEM partner", "Jane Smith", ctx)
     return ctx
 

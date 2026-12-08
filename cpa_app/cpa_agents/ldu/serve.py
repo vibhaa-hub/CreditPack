@@ -1,6 +1,6 @@
 """Start one LDU by its manifest name (deployable-units: "Start an LDU by name").
 
-    python -m cpa_agents.ldu run due-diligence-agent [--host 0.0.0.0] [--port 8080]
+    python -m cpa_agents.ldu run due-diligence [--host 0.0.0.0] [--port 8080]
     python -m cpa_agents.ldu list
 
 Every LDU process serves `GET /health` ({ldu, kind, version, ...}) and, in distributed mode,
@@ -35,7 +35,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
 
-from .manifest import Ldu, Manifest, get_manifest
+from .manifest import LEGACY_LDU_NAMES, Ldu, Manifest, get_manifest
 
 log = logging.getLogger(__name__)
 VERSION = "1.0.0"
@@ -53,7 +53,8 @@ def version() -> str:
 def resolve(name: str, manifest: Manifest | None = None) -> Ldu:
     m = manifest or get_manifest()
     if name not in m.ldus:
-        raise LduError(f"unknown LDU {name!r}; known: {', '.join(sorted(m.ldus))}")
+        hint = f" (renamed to {LEGACY_LDU_NAMES[name]})" if name in LEGACY_LDU_NAMES else ""
+        raise LduError(f"unknown LDU {name!r}{hint}; known: {', '.join(sorted(m.ldus))}")
     u = m.ldus[name]
     if not u.active:
         raise LduError(f"LDU {name} is planned and not yet implemented (manifest status: {u.status})")
@@ -93,6 +94,15 @@ def _chain_lifespan(app: FastAPI, extra):
         async with inner(a) as st, extra():
             yield st
     app.router.lifespan_context = lifespan
+
+
+def check_queue_ldus(queue, manifest: Manifest) -> None:
+    """case-orchestrator startup check: no unfinished step job may be for an LDU the manifest does not
+    have (e.g. one renamed while jobs were in flight); such a job would wait forever."""
+    stale = sorted(set(queue.unfinished_ldus()) - set(manifest.ldus))
+    if stale:
+        raise LduError(f"unfinished step jobs for LDUs not in the manifest: {', '.join(stale)}; "
+                       "finish or fail them before starting (see the rename migration plan)")
 
 
 class LduProcess:
@@ -144,6 +154,7 @@ class LduProcess:
         from .pgqueue import wait_notified
         from .runs import RunExecutor, RunStore
         q = self._queue()
+        check_queue_ldus(q, self.m)
         rs = RunStore()
         self.executor = RunExecutor(self.sessions or make_session_service(), {}, rs, name=self.id,
                                     heartbeat_every=float(os.getenv("CPA_RUN_HEARTBEAT_EVERY", "10")))
@@ -300,6 +311,8 @@ def main(argv=None) -> int:
     if args.cmd == "init":
         init()
         return 0
+    from .limits import check_overrides
+    check_overrides(m)
     app = build_app(args.name, m, llm=llm_from_env())
     import uvicorn
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")

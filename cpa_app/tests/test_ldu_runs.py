@@ -66,7 +66,7 @@ def test_run_through_ldus_finishes_and_reports_agents(store):
         return runs.status("case-4")
     s = asyncio.run(go())
     assert s["state"] == "finished", s
-    assert "pack_validation" in s["agents_completed"] and "dd_summary" in s["agents_completed"]
+    assert "pack_validation_agent" in s["agents_completed"] and "dd_summary_agent" in s["agents_completed"]
     assert s["waiting_on"] is None and s["events"] > 0
 
 
@@ -75,7 +75,7 @@ def test_failed_step_is_named_on_the_run_and_in_the_audit(store):
         sessions = InMemorySessionService()
         await _session(sessions, "case-5")
         ldus = InProcessLdus(llm=factory(SCRIPTS))
-        fin = next(w for w in ldus.workers if w.ldu.name == "financial-agent")
+        fin = next(w for w in ldus.workers if w.ldu.name == "financial")
 
         async def explode(job):
             raise RuntimeError("model unavailable")
@@ -86,20 +86,20 @@ def test_failed_step_is_named_on_the_run_and_in_the_audit(store):
         await ldus.stop()
         return runs.status("case-5")
     s = asyncio.run(go())
-    assert s["state"] == "failed" and s["failed_step"] == "financial_analysis"
+    assert s["state"] == "failed" and s["failed_step"] == "financial_analysis_agent"
     assert "model unavailable" in s["error"]
     failed = [e for e in store.events("case-5") if e["action"] == "run_failed"]
-    assert failed and failed[-1]["detail"]["step"] == "financial_analysis"
-    assert "pack_validation" not in s["agents_completed"]           # no later step ran
+    assert failed and failed[-1]["detail"]["step"] == "financial_analysis_agent"
+    assert "pack_validation_agent" not in s["agents_completed"]           # no later step ran
 
 
 def test_waiting_for_a_down_ldu_then_continues(store):
-    """No narrative-agent worker: the run waits and says so; it continues when a worker starts."""
+    """No narrative worker: the run waits and says so; it continues when a worker starts."""
     async def go():
         sessions = InMemorySessionService()
         await _session(sessions, "case-6")
         ldus = InProcessLdus(llm=factory(SCRIPTS))
-        narrative = next(w for w in ldus.workers if w.ldu.name == "narrative-agent")
+        narrative = next(w for w in ldus.workers if w.ldu.name == "narrative")
         ldus.workers.remove(narrative)                              # that LDU is down
         runs = Runs(sessions, ldus.workflows, ldus=ldus)
         runs.start("case-6", "preparation", REQUEST, "Jane Smith")
@@ -118,8 +118,8 @@ def test_waiting_for_a_down_ldu_then_continues(store):
         await ldus.stop()
         return waiting, runs.status("case-6")
     waiting, done = asyncio.run(go())
-    assert waiting["state"] == "waiting" and waiting["waiting_on"] == "narrative-agent", waiting
-    assert done["state"] == "finished" and "nd_critic" in done["agents_completed"]
+    assert waiting["state"] == "waiting" and waiting["waiting_on"] == "narrative", waiting
+    assert done["state"] == "finished" and "nd_critic_agent" in done["agents_completed"]
 
 
 def test_stream_sends_change_on_run_transition(store, tmp_path, monkeypatch):
@@ -149,3 +149,15 @@ def test_stream_sends_change_on_run_transition(store, tmp_path, monkeypatch):
         t.start()
         assert done.wait(60), states
     assert states[-1] == "finished" and len(states) >= 2              # at least one transition was pushed
+
+
+def test_progress_recorded_under_old_agent_names(store):
+    """Scenario: Case run before the rename. History keeps the old names; status shows the new ones."""
+    from cpa_agents.ldu.runs import legacy_status
+    for actor in ("intake_classifier", "pack_validation"):
+        store.append_event("old-1", "agent", actor, "agent_complete")
+    assert legacy_status("old-1")["agents_completed"] == ["intake_classifier_agent", "pack_validation_agent"]
+    rs = RunStore()
+    assert rs.agents_completed("old-1", None) == ["intake_classifier_agent", "pack_validation_agent"]
+    assert [e["actor"] for e in store.events("old-1")] == ["intake_classifier", "pack_validation"]
+    assert store.verify_chain("old-1")["ok"]

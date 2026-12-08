@@ -3,8 +3,8 @@ with the scripted models, and the workbench (in this process) only queues runs.
 
   6.1  samples 01 and 02 give the same final state, gate result and audit actions as single-process
        mode (apart from order within parallel branches), with two replicas each of
-       due-diligence-agent and narrative-agent, and the audit hash chain verifies.
-  6.2  failure drill: narrative-agent stopped -> "waiting for narrative-agent" while other cases
+       due-diligence and narrative, and the audit hash chain verifies.
+  6.2  failure drill: narrative stopped -> "waiting for narrative" while other cases
        still work; restarted -> the run finishes; case-orchestrator killed -> "interrupted".
 
 Needs TEST_DATABASE_URL pointing at Postgres. Takes a minute or two (it starts ~16 processes)."""
@@ -33,7 +33,7 @@ pytestmark = [pytest.mark.distributed,
 ROOT = Path(__file__).resolve().parents[1]
 PW = "workbench pass 1"
 SAMPLES = ["01-acme-motors-increase", "02-brightway-cars-new-dealer"]
-REPLICAS = {"due-diligence-agent": 2, "narrative-agent": 2}
+REPLICAS = {"due-diligence": 2, "narrative": 2}
 # differ between any two runs: ids, timestamps, upload paths, workbench bookkeeping
 LOCAL_VOLATILE = {"doc_id", "path", "uri", "uploaded_at", "wb_created", "wb_owner"}
 
@@ -175,7 +175,7 @@ def test_samples_match_between_single_process_and_distributed(env, store, monkey
     try:
         stack.start_all()
         live = Registry().live()
-        assert live["due-diligence-agent"] == 2 and live["narrative-agent"] == 2
+        assert live["due-diligence"] == 2 and live["narrative"] == 2
         dist = _client(create_app(sessions=make_session_service(db_url), secret="t"))
         assert dist.app.state.runs.distributed
         sids = {name: dist.post(f"/api/samples/{name}/open").json()["sid"] for name in SAMPLES}   # concurrently
@@ -197,7 +197,7 @@ def test_samples_match_between_single_process_and_distributed(env, store, monkey
     from cpa_agents.store.schema import step_jobs
     with store.engine.connect() as c:
         by = Counter(r.claimed_by.rsplit("#", 1)[0] for r in c.execute(select(step_jobs)).all()
-                     if r.ldu == "due-diligence-agent")
+                     if r.ldu == "due-diligence")
     assert len(by) == 2                                                  # both DD replicas took steps
 
 
@@ -213,11 +213,11 @@ def test_failure_drill(env, store, monkeypatch):
         stack.start_all()
         c = _client(create_app(sessions=make_session_service(db_url), secret="t"))
 
-        # 1. narrative-agent stops: the run waits for it
-        stack.kill("narrative-agent")
+        # 1. narrative stops: the run waits for it
+        stack.kill("narrative")
         sid = c.post(f"/api/samples/{SAMPLES[0]}/open").json()["sid"]
         s = _wait(c, sid, lambda s: s["state"] == "waiting", timeout=120)
-        assert s["waiting_on"] == "narrative-agent"
+        assert s["waiting_on"] == "narrative"
 
         # human actions on another case still work meanwhile
         r = c.post("/api/cases", data={"request_text": "Dealer Other Ltd 07654321, new facility.", "run_now": "false"},
@@ -228,16 +228,16 @@ def test_failure_drill(env, store, monkeypatch):
         assert c.get(f"/api/cases/{other}/status").json()["state"] == "not started"
         assert c.get(f"/api/cases/{sid}/status").json()["state"] == "waiting"
 
-        # 2. narrative-agent restarts: the same run finishes
-        stack.start("narrative-agent")
+        # 2. narrative restarts: the same run finishes
+        stack.start("narrative")
         _wait(c, sid, _finished, timeout=120)
         st = c.get(f"/api/cases/{sid}").json()["state"]
         assert len(st["sections"]) == 4 and store.verify_chain(sid)["ok"]
 
         # 3. case-orchestrator killed mid-run: the run reads interrupted after the heartbeat timeout
-        stack.kill("narrative-agent")
+        stack.kill("narrative")
         sid2 = c.post(f"/api/samples/{SAMPLES[1]}/open").json()["sid"]
-        _wait(c, sid2, lambda s: s["state"] == "waiting" and s["waiting_on"] == "narrative-agent", timeout=120)
+        _wait(c, sid2, lambda s: s["state"] == "waiting" and s["waiting_on"] == "narrative", timeout=120)
         stack.kill("case-orchestrator")
         t0 = time.time()
         s = _wait(c, sid2, lambda s: s["state"] == "interrupted", timeout=60)

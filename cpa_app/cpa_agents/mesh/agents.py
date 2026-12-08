@@ -24,13 +24,22 @@ def model(name: str | None = None):
     return name
 
 
+# Agent name -> (skill, tool group, readable state keys), filled as agents are built. Read by the
+# architecture map (cpa_agents/ldu/archmap.py); no effect on behaviour.
+READS: dict[str, tuple] = {}
+SPEC: dict[str, dict] = {}
+
+
 def specialist(name: str, skill: str, tools: str, reads: tuple, section: str | None = None,
                llm=None) -> Agent:
-    """One agent. Whether it writes shared lists to its own state partition is set by `parallel:`
+    """One agent. `name` ends in `_agent` (checked by the manifest); `tools` is the tool group in
+    BY_SPECIALIST and `section` the skill's `## Sub-agent:` section, both separate names. Whether it writes shared lists to its own state partition is set by `parallel:`
     in the LDU manifest (cpa_agents/ldu/manifest.yaml), not here."""
     from .instructions import load
     from ..ldu.limits import limit, settings
     from ..ldu.manifest import get_manifest
+    READS[name] = tuple(reads)
+    SPEC[name] = {"skill": skill, "tool_group": tools, "section": section}
     desc = load(skill).description + (f" Sub-agent: {section}." if section else "")
     ldu = get_manifest().ldu_of(name)
     m = llm(name) if callable(llm) else (llm or model(settings(ldu).model))   # llm may be a factory: name -> model
@@ -47,32 +56,32 @@ def build(llm=None) -> dict:
     """All agents, keyed by name. `llm` overrides the model: a model object, or a factory
     `name -> model` (tests pass scripted models per agent)."""
     a = {}
-    a["intake_classifier"] = specialist("intake_classifier", "cpa-intake-classifier", "intake_classifier",
+    a["intake_classifier_agent"] = specialist("intake_classifier_agent", "cpa-intake-classifier", "intake_classifier",
                                         ("request_text",) + HEADER + ("checklist", "related_cases"), llm=llm)
-    a["entity_structure"] = specialist("entity_structure", "cpa-entity-structure", "entity_structure",
+    a["entity_structure_agent"] = specialist("entity_structure_agent", "cpa-entity-structure", "entity_structure",
                                        ("request_text",) + HEADER + ("checklist", "parties", "registry_record",
                                                                      "registry_discrepancies", "ownership"), llm=llm)
-    a["document_ingestion"] = specialist("document_ingestion", "cpa-document-ingestion", "document_ingestion",
+    a["document_ingestion_agent"] = specialist("document_ingestion_agent", "cpa-document-ingestion", "document_ingestion",
                                          ("request_text",) + HEADER + ("checklist", "documents", "info_items",
                                                                        "financial_statement_versions", "tieouts",
                                                                        "notes", "info_requests"),
                                          llm=llm)
-    a["bureau_external"] = specialist("bureau_external", "cpa-bureau-external-data", "bureau_external",
+    a["bureau_external_agent"] = specialist("bureau_external_agent", "cpa-bureau-external-data", "bureau_external",
                                       HEADER + ("info_items", "registry_record", "held_cases"), llm=llm)
     dd_reads = HEADER + ("checklist", "parties", "checks", "hits_open", "cra_recorded_by")
     for sub, tools in (("sanctions", "dd_sanctions"), ("identity", "dd_identity"),
                        ("adverse_media", "dd_adverse_media")):
-        a[f"dd_{sub}"] = specialist(f"dd_{sub}", "cpa-due-diligence-screening", tools,
+        a[f"dd_{sub}_agent"] = specialist(f"dd_{sub}_agent", "cpa-due-diligence-screening", tools,
                                     dd_reads + (("info_items",) if sub == "identity" else ()),
                                     section=sub, llm=llm)
-    a["dd_summary"] = specialist("dd_summary", "cpa-due-diligence-screening", "dd_summary", dd_reads,
+    a["dd_summary_agent"] = specialist("dd_summary_agent", "cpa-due-diligence-screening", "dd_summary", dd_reads,
                                  section="dd_summary", llm=llm)
-    a["gap_consolidator"] = specialist("gap_consolidator", "cpa-orchestrator", "gap_consolidator",
+    a["gap_consolidator_agent"] = specialist("gap_consolidator_agent", "cpa-orchestrator", "gap_consolidator",
                                        HEADER + ("checklist", "info_requests", "check_register", "registry_discrepancies",
                                                  "unreadable_documents"), llm=llm)
-    a["pack_request"] = specialist("pack_request", "cpa-pack-assembly", "pack_assembly",
+    a["pack_request_agent"] = specialist("pack_request_agent", "cpa-pack-assembly", "pack_assembly",
                                    ("request_text",) + HEADER + ("lending_request",), section="lending_request", llm=llm)
-    a["financial_analysis"] = specialist("financial_analysis", "cpa-financial-analysis", "financial_analysis",
+    a["financial_analysis_agent"] = specialist("financial_analysis_agent", "cpa-financial-analysis", "financial_analysis",
                                          ("request_text",) + HEADER + ("documents", "financial_statements", "facilities",
                                                                        "security", "lending_request", "measures",
                                                                        "difference_explanations"), llm=llm)
@@ -81,16 +90,16 @@ def build(llm=None) -> dict:
                                 "reconciliation", "borrowing_profile",
                                 "lending_request", "security", "credit_reference")
     for sub in ("business_background", "management_assessment", "conduct_performance", "security_esg"):
-        a[f"nd_{sub}"] = specialist(f"nd_{sub}", "cpa-narrative-drafting", "narrative_drafter", narrative_reads,
+        a[f"nd_{sub}_agent"] = specialist(f"nd_{sub}_agent", "cpa-narrative-drafting", "narrative_drafter", narrative_reads,
                                     section=sub, llm=llm)
-    a["nd_critic"] = specialist("nd_critic", "cpa-narrative-drafting", "narrative_critic",
+    a["nd_critic_agent"] = specialist("nd_critic_agent", "cpa-narrative-drafting", "narrative_critic",
                                 HEADER + ("sections", "measures"), section="critic", llm=llm)
-    a["pack_validation"] = specialist("pack_validation", "cpa-pack-assembly", "pack_assembly",
+    a["pack_validation_agent"] = specialist("pack_validation_agent", "cpa-pack-assembly", "pack_assembly",
                                       HEADER + ("gate_result", "pending_human"), section="validation", llm=llm)
-    a["pack_transmit"] = specialist("pack_transmit", "cpa-pack-assembly", "pack_transmit",
+    a["pack_transmit_agent"] = specialist("pack_transmit_agent", "cpa-pack-assembly", "pack_transmit",
                                     HEADER + ("gate_result", "submission_authorised_by", "submitted"),
                                     section="transmit", llm=llm)
-    a["post_approval"] = specialist("post_approval", "cpa-post-approval", "post_approval",
+    a["post_approval_agent"] = specialist("post_approval_agent", "cpa-post-approval", "post_approval",
                                     HEADER + ("credit_outcome", "conditions", "lending_request", "handoffs",
                                               "conditions_status", "approved_terms", "next_review"), llm=llm)
     return a

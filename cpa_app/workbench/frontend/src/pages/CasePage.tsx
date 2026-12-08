@@ -12,13 +12,13 @@ const TABS = ["gate", "evidence", "checks", "analysis", "narrative", "request", 
 
 // preparation pipeline stages (Arch 3.3) and the agents that complete each one
 const STAGES: [string, string[]][] = [
-  ["Intake", ["intake_classifier"]],
-  ["Evidence", ["entity_structure", "document_ingestion", "bureau_external", "dd_summary"]],
-  ["Gaps", ["gap_consolidator"]],
-  ["Request", ["pack_request"]],
-  ["Analysis", ["financial_analysis"]],
-  ["Drafting", ["nd_critic"]],
-  ["Validation", ["pack_validation"]],
+  ["Intake", ["intake_classifier_agent"]],
+  ["Evidence", ["entity_structure_agent", "document_ingestion_agent", "bureau_external_agent", "dd_summary_agent"]],
+  ["Gaps", ["gap_consolidator_agent"]],
+  ["Request", ["pack_request_agent"]],
+  ["Analysis", ["financial_analysis_agent"]],
+  ["Drafting", ["nd_critic_agent"]],
+  ["Validation", ["pack_validation_agent"]],
 ];
 
 export default function CasePage() {

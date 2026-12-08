@@ -16,7 +16,7 @@ ACME = SAMPLES / "01-acme-motors-increase"
 
 @pytest.fixture
 def case(store):
-    ctx = fake_ctx(session_id="ex-1", agent="document_ingestion")
+    ctx = fake_ctx(session_id="ex-1", agent="document_ingestion_agent")
     t.register_case("Acme Motors Ltd", "01234567", ["increased borrowing request"], "OEM partner", "Jane Smith", ctx)
     t.get_requirement_checklist(ctx)
     return ctx

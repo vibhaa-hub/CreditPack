@@ -1,4 +1,4 @@
-"""external-adapters LDU (DU-03/04/11, design D8): every call to an external data source goes
+"""external-adapters LDU (CAP-03/04/11, design D8): every call to an external data source goes
 through here, with a per-provider rate limit. Today each provider is a STUB backed by
 cpa_agents/stubs/*.json; a real adapter replaces one function here, nowhere else.
 

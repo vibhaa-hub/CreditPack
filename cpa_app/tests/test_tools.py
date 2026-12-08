@@ -10,7 +10,7 @@ from conftest import fake_ctx
 
 @pytest.fixture
 def case(store):
-    ctx = fake_ctx(session_id="tl-1", agent="intake_classifier")
+    ctx = fake_ctx(session_id="tl-1", agent="intake_classifier_agent")
     t.register_case("Acme Motors Ltd", "01234567", ["increased borrowing request"], "OEM partner", "Jane Smith", ctx)
     t.get_requirement_checklist(ctx)
     return ctx
@@ -182,7 +182,8 @@ def test_dt3_recording_manual_and_fca(case):
     t.record_party("Hit Test Person", "director", case, source="application form")
     assert t.sanctions_screen("P-1", case)["result"] == "potential_match"          # no DOB: a person decides
     r = t.record_check_result("P-1", "sanctions", "confirmed_match", "screening", "alert-9", case)
-    assert r["hit_opened"] and case.state["case_halted"] is True
+    from cpa_agents.rules.checks import halted
+    assert r["hit_opened"] and "case_halted" not in case.state and halted(case.state)
     reg = t.check_register(case)
     hit = reg["hits_open"][0]
     assert reg["summary"]["outstanding"] > 0 and (hit["party_id"], hit["party_name"]) == ("P-1", "Hit Test Person")
@@ -210,18 +211,18 @@ def test_a_result_counts_only_for_its_party(case):
 
 
 def test_parallel_agents_write_partitions_and_merge(case):
-    _common.PARALLEL_AGENTS.update({"dd_sanctions", "dd_identity"})
+    _common.PARALLEL_AGENTS.update({"dd_sanctions_agent", "dd_identity_agent"})
     try:
-        a = fake_ctx(session_id="tl-1", agent="dd_sanctions", state=case.state)
-        b = fake_ctx(session_id="tl-1", agent="dd_identity", state=case.state)
+        a = fake_ctx(session_id="tl-1", agent="dd_sanctions_agent", state=case.state)
+        b = fake_ctx(session_id="tl-1", agent="dd_identity_agent", state=case.state)
         t.record_check_result("P-0", "sanctions", "clear", "s", "e1", a)
         t.record_check_result("P-0", "kyc", "clear", "k", "e2", b)
-        assert "checks@dd_sanctions" in case.state.to_dict() and len(t.check_register(a)["register"]) > 0
+        assert "checks@dd_sanctions_agent" in case.state.to_dict() and len(t.check_register(a)["register"]) > 0
         assert len(_common.collect(case.state, "checks")) == 2
         delta = _common.merge_partitions(case.state)
-        assert len(delta["checks"]) == 2 and delta["checks@dd_sanctions"] is None
+        assert len(delta["checks"]) == 2 and delta["checks@dd_sanctions_agent"] is None
     finally:
-        _common.PARALLEL_AGENTS.difference_update({"dd_sanctions", "dd_identity"})
+        _common.PARALLEL_AGENTS.difference_update({"dd_sanctions_agent", "dd_identity_agent"})
 
 
 # ---------- bureau ----------

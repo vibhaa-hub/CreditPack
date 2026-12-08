@@ -97,3 +97,11 @@ def test_manual_alternative_needs_evidence_and_counts_when_complete():
 def test_cra_must_be_recorded():
     assert _status([], cra=False)["cra"]["status"] == "outstanding"
     assert _status([], cra=True)["cra"]["status"] == "complete"
+
+
+def test_halted_is_derived_from_open_hits_or_human_flag():
+    from cpa_agents.rules.checks import halted
+    assert not halted({})
+    assert not halted({"hits_open": [{"party_id": "P-1", "check": "sanctions", "result": "potential_match"}]})
+    assert halted({"hits_open": [{"party_id": "P-1", "check": "sanctions", "result": "confirmed_match"}]})
+    assert halted({"case_halted": True})                    # analyst recorded a true match

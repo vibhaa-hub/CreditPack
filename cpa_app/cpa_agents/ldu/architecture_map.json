@@ -1,0 +1,3561 @@
+{
+ "about": "As-is architecture, generated from the code. Do not edit by hand: run `python -m cpa_agents.ldu.archmap --write`.",
+ "agents": {
+  "bureau_external_agent": {
+   "ldu": "master-data",
+   "output_key": "bureau_external_agent_summary",
+   "parallel": false,
+   "partitioned_writes": [],
+   "reads": [
+    "case_id",
+    "case_types",
+    "dealer_name",
+    "held_cases",
+    "info_items",
+    "owner",
+    "received_at",
+    "registered_number",
+    "registry_record",
+    "source"
+   ],
+   "section": null,
+   "skill": "cpa-bureau-external-data",
+   "tool_group": "bureau_external",
+   "tools": [
+    "bureau.assess_staleness",
+    "bureau.credit_reference_lookup",
+    "bureau.lookup_held_data"
+   ],
+   "writes": [
+    "credit_reference",
+    "held_cases"
+   ]
+  },
+  "dd_adverse_media_agent": {
+   "ldu": "due-diligence",
+   "output_key": "dd_adverse_media_agent_summary",
+   "parallel": true,
+   "partitioned_writes": [
+    "checks",
+    "hits_open",
+    "pending_human"
+   ],
+   "reads": [
+    "case_id",
+    "case_types",
+    "checklist",
+    "checks",
+    "cra_recorded_by",
+    "dealer_name",
+    "hits_open",
+    "owner",
+    "parties",
+    "received_at",
+    "registered_number",
+    "source"
+   ],
+   "section": "adverse_media",
+   "skill": "cpa-due-diligence-screening",
+   "tool_group": "dd_adverse_media",
+   "tools": [
+    "diligence.adverse_media_search",
+    "diligence.record_check_result",
+    "diligence.request_hit_disposition"
+   ],
+   "writes": [
+    "checks",
+    "hits_open",
+    "pending_human"
+   ]
+  },
+  "dd_identity_agent": {
+   "ldu": "due-diligence",
+   "output_key": "dd_identity_agent_summary",
+   "parallel": true,
+   "partitioned_writes": [
+    "checks",
+    "hits_open"
+   ],
+   "reads": [
+    "case_id",
+    "case_types",
+    "checklist",
+    "checks",
+    "cra_recorded_by",
+    "dealer_name",
+    "hits_open",
+    "info_items",
+    "owner",
+    "parties",
+    "received_at",
+    "registered_number",
+    "source"
+   ],
+   "section": "identity",
+   "skill": "cpa-due-diligence-screening",
+   "tool_group": "dd_identity",
+   "tools": [
+    "diligence.check_register",
+    "diligence.record_check_result"
+   ],
+   "writes": [
+    "check_register",
+    "checks",
+    "hits_open"
+   ]
+  },
+  "dd_sanctions_agent": {
+   "ldu": "due-diligence",
+   "output_key": "dd_sanctions_agent_summary",
+   "parallel": true,
+   "partitioned_writes": [
+    "checks",
+    "hits_open",
+    "pending_human"
+   ],
+   "reads": [
+    "case_id",
+    "case_types",
+    "checklist",
+    "checks",
+    "cra_recorded_by",
+    "dealer_name",
+    "hits_open",
+    "owner",
+    "parties",
+    "received_at",
+    "registered_number",
+    "source"
+   ],
+   "section": "sanctions",
+   "skill": "cpa-due-diligence-screening",
+   "tool_group": "dd_sanctions",
+   "tools": [
+    "diligence.record_check_result",
+    "diligence.request_hit_disposition",
+    "diligence.sanctions_screen"
+   ],
+   "writes": [
+    "checks",
+    "hits_open",
+    "pending_human"
+   ]
+  },
+  "dd_summary_agent": {
+   "ldu": "due-diligence",
+   "output_key": "dd_summary_agent_summary",
+   "parallel": false,
+   "partitioned_writes": [],
+   "reads": [
+    "case_id",
+    "case_types",
+    "checklist",
+    "checks",
+    "cra_recorded_by",
+    "dealer_name",
+    "hits_open",
+    "owner",
+    "parties",
+    "received_at",
+    "registered_number",
+    "source"
+   ],
+   "section": "dd_summary",
+   "skill": "cpa-due-diligence-screening",
+   "tool_group": "dd_summary",
+   "tools": [
+    "diligence.check_register",
+    "diligence.request_hit_disposition"
+   ],
+   "writes": [
+    "check_register",
+    "pending_human"
+   ]
+  },
+  "document_ingestion_agent": {
+   "ldu": "evidence",
+   "output_key": "document_ingestion_agent_summary",
+   "parallel": false,
+   "partitioned_writes": [],
+   "reads": [
+    "case_id",
+    "case_types",
+    "checklist",
+    "dealer_name",
+    "documents",
+    "financial_statement_versions",
+    "info_items",
+    "info_requests",
+    "notes",
+    "owner",
+    "received_at",
+    "registered_number",
+    "request_text",
+    "source",
+    "tieouts"
+   ],
+   "section": null,
+   "skill": "cpa-document-ingestion",
+   "tool_group": "document_ingestion",
+   "tools": [
+    "documents.document_outline",
+    "documents.find_in_document",
+    "documents.import_ixbrl_accounts",
+    "documents.list_case_documents",
+    "documents.list_info_gaps",
+    "documents.read_document",
+    "documents.read_pages",
+    "documents.read_table",
+    "documents.record_financial_statement",
+    "documents.record_info_item",
+    "documents.record_info_request",
+    "documents.record_note",
+    "documents.record_statement_from_cells",
+    "documents.verify_total"
+   ],
+   "writes": [
+    "financial_statement_versions",
+    "financial_statements",
+    "info_items",
+    "info_requests",
+    "notes",
+    "tieouts"
+   ]
+  },
+  "entity_structure_agent": {
+   "ldu": "entity",
+   "output_key": "entity_structure_agent_summary",
+   "parallel": false,
+   "partitioned_writes": [],
+   "reads": [
+    "case_id",
+    "case_types",
+    "checklist",
+    "dealer_name",
+    "owner",
+    "ownership",
+    "parties",
+    "received_at",
+    "registered_number",
+    "registry_discrepancies",
+    "registry_record",
+    "request_text",
+    "source"
+   ],
+   "section": null,
+   "skill": "cpa-entity-structure",
+   "tool_group": "entity_structure",
+   "tools": [
+    "entity.companies_house_lookup",
+    "entity.compare_with_registry",
+    "entity.record_party",
+    "entity.record_verification"
+   ],
+   "writes": [
+    "ownership",
+    "parties",
+    "party_seq",
+    "possible_duplicates",
+    "registry_discrepancies",
+    "registry_record",
+    "verifications"
+   ]
+  },
+  "financial_analysis_agent": {
+   "ldu": "financial",
+   "output_key": "financial_analysis_agent_summary",
+   "parallel": false,
+   "partitioned_writes": [],
+   "reads": [
+    "case_id",
+    "case_types",
+    "dealer_name",
+    "difference_explanations",
+    "documents",
+    "facilities",
+    "financial_statements",
+    "lending_request",
+    "measures",
+    "owner",
+    "received_at",
+    "registered_number",
+    "request_text",
+    "security",
+    "source"
+   ],
+   "section": null,
+   "skill": "cpa-financial-analysis",
+   "tool_group": "financial_analysis",
+   "tools": [
+    "financial.calculate_measures",
+    "financial.document_outline",
+    "financial.financial_quality_flags",
+    "financial.find_in_document",
+    "financial.list_case_documents",
+    "financial.read_table",
+    "financial.reconcile_financials",
+    "financial.record_facility",
+    "financial.record_security"
+   ],
+   "writes": [
+    "borrowing_profile",
+    "facilities",
+    "financial_quality_flags",
+    "measures",
+    "measures_basis",
+    "measures_detail",
+    "reconciliation",
+    "security"
+   ]
+  },
+  "gap_consolidator_agent": {
+   "ldu": "evidence",
+   "output_key": "gap_consolidator_agent_summary",
+   "parallel": false,
+   "partitioned_writes": [],
+   "reads": [
+    "case_id",
+    "case_types",
+    "check_register",
+    "checklist",
+    "dealer_name",
+    "info_requests",
+    "owner",
+    "received_at",
+    "registered_number",
+    "registry_discrepancies",
+    "source",
+    "unreadable_documents"
+   ],
+   "section": null,
+   "skill": "cpa-orchestrator",
+   "tool_group": "gap_consolidator",
+   "tools": [
+    "diligence.check_register",
+    "documents.list_info_gaps",
+    "documents.record_info_request"
+   ],
+   "writes": [
+    "check_register",
+    "info_requests"
+   ]
+  },
+  "intake_classifier_agent": {
+   "ldu": "intake",
+   "output_key": "intake_classifier_agent_summary",
+   "parallel": false,
+   "partitioned_writes": [],
+   "reads": [
+    "case_id",
+    "case_types",
+    "checklist",
+    "dealer_name",
+    "owner",
+    "received_at",
+    "registered_number",
+    "related_cases",
+    "request_text",
+    "source"
+   ],
+   "section": null,
+   "skill": "cpa-intake-classifier",
+   "tool_group": "intake_classifier",
+   "tools": [
+    "intake.find_related_cases",
+    "intake.get_requirement_checklist",
+    "intake.register_case"
+   ],
+   "writes": [
+    "case_id",
+    "case_types",
+    "checklist",
+    "dealer_name",
+    "owner",
+    "received_at",
+    "registered_number",
+    "related_cases",
+    "source"
+   ]
+  },
+  "nd_business_background_agent": {
+   "ldu": "narrative",
+   "output_key": "nd_business_background_agent_summary",
+   "parallel": true,
+   "partitioned_writes": [
+    "sections"
+   ],
+   "reads": [
+    "borrowing_profile",
+    "case_id",
+    "case_types",
+    "credit_reference",
+    "dealer_name",
+    "financial_quality_flags",
+    "lending_request",
+    "measures",
+    "measures_basis",
+    "measures_detail",
+    "notes",
+    "owner",
+    "ownership",
+    "parties",
+    "received_at",
+    "reconciliation",
+    "registered_number",
+    "registry_record",
+    "related_cases",
+    "security",
+    "source",
+    "verifications"
+   ],
+   "section": "business_background",
+   "skill": "cpa-narrative-drafting",
+   "tool_group": "narrative_drafter",
+   "tools": [
+    "narrative.save_template_section"
+   ],
+   "writes": [
+    "sections"
+   ]
+  },
+  "nd_conduct_performance_agent": {
+   "ldu": "narrative",
+   "output_key": "nd_conduct_performance_agent_summary",
+   "parallel": true,
+   "partitioned_writes": [
+    "sections"
+   ],
+   "reads": [
+    "borrowing_profile",
+    "case_id",
+    "case_types",
+    "credit_reference",
+    "dealer_name",
+    "financial_quality_flags",
+    "lending_request",
+    "measures",
+    "measures_basis",
+    "measures_detail",
+    "notes",
+    "owner",
+    "ownership",
+    "parties",
+    "received_at",
+    "reconciliation",
+    "registered_number",
+    "registry_record",
+    "related_cases",
+    "security",
+    "source",
+    "verifications"
+   ],
+   "section": "conduct_performance",
+   "skill": "cpa-narrative-drafting",
+   "tool_group": "narrative_drafter",
+   "tools": [
+    "narrative.save_template_section"
+   ],
+   "writes": [
+    "sections"
+   ]
+  },
+  "nd_critic_agent": {
+   "ldu": "narrative",
+   "output_key": "nd_critic_agent_summary",
+   "parallel": false,
+   "partitioned_writes": [],
+   "reads": [
+    "case_id",
+    "case_types",
+    "dealer_name",
+    "measures",
+    "owner",
+    "received_at",
+    "registered_number",
+    "sections",
+    "source"
+   ],
+   "section": "critic",
+   "skill": "cpa-narrative-drafting",
+   "tool_group": "narrative_critic",
+   "tools": [
+    "narrative.review_drafts"
+   ],
+   "writes": [
+    "critic_findings"
+   ]
+  },
+  "nd_management_assessment_agent": {
+   "ldu": "narrative",
+   "output_key": "nd_management_assessment_agent_summary",
+   "parallel": true,
+   "partitioned_writes": [
+    "sections"
+   ],
+   "reads": [
+    "borrowing_profile",
+    "case_id",
+    "case_types",
+    "credit_reference",
+    "dealer_name",
+    "financial_quality_flags",
+    "lending_request",
+    "measures",
+    "measures_basis",
+    "measures_detail",
+    "notes",
+    "owner",
+    "ownership",
+    "parties",
+    "received_at",
+    "reconciliation",
+    "registered_number",
+    "registry_record",
+    "related_cases",
+    "security",
+    "source",
+    "verifications"
+   ],
+   "section": "management_assessment",
+   "skill": "cpa-narrative-drafting",
+   "tool_group": "narrative_drafter",
+   "tools": [
+    "narrative.save_template_section"
+   ],
+   "writes": [
+    "sections"
+   ]
+  },
+  "nd_security_esg_agent": {
+   "ldu": "narrative",
+   "output_key": "nd_security_esg_agent_summary",
+   "parallel": true,
+   "partitioned_writes": [
+    "sections"
+   ],
+   "reads": [
+    "borrowing_profile",
+    "case_id",
+    "case_types",
+    "credit_reference",
+    "dealer_name",
+    "financial_quality_flags",
+    "lending_request",
+    "measures",
+    "measures_basis",
+    "measures_detail",
+    "notes",
+    "owner",
+    "ownership",
+    "parties",
+    "received_at",
+    "reconciliation",
+    "registered_number",
+    "registry_record",
+    "related_cases",
+    "security",
+    "source",
+    "verifications"
+   ],
+   "section": "security_esg",
+   "skill": "cpa-narrative-drafting",
+   "tool_group": "narrative_drafter",
+   "tools": [
+    "narrative.save_template_section"
+   ],
+   "writes": [
+    "sections"
+   ]
+  },
+  "pack_request_agent": {
+   "ldu": "pack",
+   "output_key": "pack_request_agent_summary",
+   "parallel": false,
+   "partitioned_writes": [],
+   "reads": [
+    "case_id",
+    "case_types",
+    "dealer_name",
+    "lending_request",
+    "owner",
+    "received_at",
+    "registered_number",
+    "request_text",
+    "source"
+   ],
+   "section": "lending_request",
+   "skill": "cpa-pack-assembly",
+   "tool_group": "pack_assembly",
+   "tools": [
+    "assembly.record_lending_request",
+    "assembly.request_pricing_authorisation",
+    "assembly.request_submission_authorisation",
+    "assembly.run_completeness_gate"
+   ],
+   "writes": [
+    "gate_result",
+    "gate_status",
+    "lending_request",
+    "pending_human",
+    "pricing_authorised_by"
+   ]
+  },
+  "pack_transmit_agent": {
+   "ldu": "pack",
+   "output_key": "pack_transmit_agent_summary",
+   "parallel": false,
+   "partitioned_writes": [],
+   "reads": [
+    "case_id",
+    "case_types",
+    "dealer_name",
+    "gate_result",
+    "owner",
+    "received_at",
+    "registered_number",
+    "source",
+    "submission_authorised_by",
+    "submitted"
+   ],
+   "section": "transmit",
+   "skill": "cpa-pack-assembly",
+   "tool_group": "pack_transmit",
+   "tools": [
+    "assembly.list_credit_queries",
+    "assembly.run_completeness_gate",
+    "assembly.transmit_pack"
+   ],
+   "writes": [
+    "gate_result",
+    "gate_status",
+    "submitted"
+   ]
+  },
+  "pack_validation_agent": {
+   "ldu": "pack",
+   "output_key": "pack_validation_agent_summary",
+   "parallel": false,
+   "partitioned_writes": [],
+   "reads": [
+    "case_id",
+    "case_types",
+    "dealer_name",
+    "gate_result",
+    "owner",
+    "pending_human",
+    "received_at",
+    "registered_number",
+    "source"
+   ],
+   "section": "validation",
+   "skill": "cpa-pack-assembly",
+   "tool_group": "pack_assembly",
+   "tools": [
+    "assembly.record_lending_request",
+    "assembly.request_pricing_authorisation",
+    "assembly.request_submission_authorisation",
+    "assembly.run_completeness_gate"
+   ],
+   "writes": [
+    "gate_result",
+    "gate_status",
+    "lending_request",
+    "pending_human",
+    "pricing_authorised_by"
+   ]
+  },
+  "post_approval_agent": {
+   "ldu": "post-approval",
+   "output_key": "post_approval_agent_summary",
+   "parallel": false,
+   "partitioned_writes": [],
+   "reads": [
+    "approved_terms",
+    "case_id",
+    "case_types",
+    "conditions",
+    "conditions_status",
+    "credit_outcome",
+    "dealer_name",
+    "handoffs",
+    "lending_request",
+    "next_review",
+    "owner",
+    "received_at",
+    "registered_number",
+    "source"
+   ],
+   "section": null,
+   "skill": "cpa-post-approval",
+   "tool_group": "post_approval",
+   "tools": [
+    "post_approval.check_case_closure",
+    "post_approval.initiate_handoffs",
+    "post_approval.next_review_date"
+   ],
+   "writes": [
+    "approved_terms",
+    "conditions_status",
+    "handoffs",
+    "next_review"
+   ]
+  }
+ },
+ "capabilities": {
+  "CAP-01": {
+   "domain": "DOM-01 Origination",
+   "name": "RequestIntakeAndTriageUnit"
+  },
+  "CAP-02": {
+   "domain": "DOM-06 Evidence Management",
+   "name": "DealerInformationGatheringUnit"
+  },
+  "CAP-03": {
+   "domain": "DOM-02 Due Diligence",
+   "name": "EntityOwnershipVerificationUnit"
+  },
+  "CAP-04": {
+   "domain": "DOM-02 Financial Crime Compliance",
+   "name": "DueDiligenceScreeningUnit"
+  },
+  "CAP-05": {
+   "domain": "DOM-03 Credit Analysis",
+   "name": "FinancialSpreadingAnalysisUnit"
+  },
+  "CAP-06": {
+   "domain": "DOM-03 Credit Analysis",
+   "name": "CreditApplicationAuthoringUnit"
+  },
+  "CAP-07": {
+   "domain": "DOM-03 Credit Analysis",
+   "name": "LendingRequestPricingUnit"
+  },
+  "CAP-08": {
+   "domain": "DOM-03 Credit Assessment",
+   "name": "CreditSubmissionGatewayUnit"
+  },
+  "CAP-09": {
+   "domain": "DOM-05 Operations & Funding",
+   "name": "PostApprovalFulfillmentUnit"
+  },
+  "CAP-10": {
+   "domain": "DOM-01 Origination",
+   "name": "PeriodicLifecycleReviewUnit"
+  },
+  "CAP-11": {
+   "domain": "DOM-06 Shared Master Data Service",
+   "name": "MasterDataReuseUnit"
+  },
+  "CAP-12": {
+   "domain": "DOM-08 Risk, Governance & BI",
+   "name": "GovernanceAuditTelemetryUnit"
+  }
+ },
+ "endpoints": [
+  {
+   "handler": "cases",
+   "method": "GET",
+   "path": "/api/cases"
+  },
+  {
+   "handler": "create_case",
+   "method": "POST",
+   "path": "/api/cases"
+  },
+  {
+   "handler": "case",
+   "method": "GET",
+   "path": "/api/cases/{sid}"
+  },
+  {
+   "handler": "act",
+   "method": "POST",
+   "path": "/api/cases/{sid}/act/{action}"
+  },
+  {
+   "handler": "audit",
+   "method": "GET",
+   "path": "/api/cases/{sid}/audit"
+  },
+  {
+   "handler": "run",
+   "method": "POST",
+   "path": "/api/cases/{sid}/run/{workflow}"
+  },
+  {
+   "handler": "status",
+   "method": "GET",
+   "path": "/api/cases/{sid}/status"
+  },
+  {
+   "handler": "stream",
+   "method": "GET",
+   "path": "/api/cases/{sid}/stream"
+  },
+  {
+   "handler": "upload",
+   "method": "POST",
+   "path": "/api/cases/{sid}/upload"
+  },
+  {
+   "handler": "login",
+   "method": "POST",
+   "path": "/api/login"
+  },
+  {
+   "handler": "logout",
+   "method": "POST",
+   "path": "/api/logout"
+  },
+  {
+   "handler": "me",
+   "method": "GET",
+   "path": "/api/me"
+  },
+  {
+   "handler": "queue",
+   "method": "GET",
+   "path": "/api/queue"
+  },
+  {
+   "handler": "samples",
+   "method": "GET",
+   "path": "/api/samples"
+  },
+  {
+   "handler": "open_sample",
+   "method": "POST",
+   "path": "/api/samples/{name}/open"
+  },
+  {
+   "handler": "spa",
+   "method": "GET",
+   "path": "/{path:path}"
+  }
+ ],
+ "gate": {
+  "reads": [
+   "checklist",
+   "checks",
+   "cra_recorded_by",
+   "credit_reference",
+   "exceptions",
+   "hits_open",
+   "info_items",
+   "lending_request",
+   "measures",
+   "possible_duplicates",
+   "pricing_authorised_by",
+   "registry_discrepancies",
+   "registry_record",
+   "sections"
+  ],
+  "rules": [
+   "R1",
+   "R2",
+   "R3",
+   "R4",
+   "R5",
+   "R6",
+   "R7",
+   "R8"
+  ]
+ },
+ "human_actions": {
+  "add_note": {
+   "pack_edit": true,
+   "roles": [
+    "account_manager",
+    "wholesale_manager"
+   ]
+  },
+  "authorise_exception": {
+   "pack_edit": true,
+   "roles": [
+    "pricing_authority",
+    "financial_crime_analyst",
+    "credit_manager"
+   ]
+  },
+  "authorise_pricing": {
+   "pack_edit": true,
+   "roles": [
+    "pricing_authority"
+   ]
+  },
+  "authorise_submission": {
+   "pack_edit": true,
+   "roles": [
+    "account_manager",
+    "wholesale_manager"
+   ]
+  },
+  "create_case": {
+   "pack_edit": true,
+   "roles": [
+    "account_manager",
+    "wholesale_manager"
+   ]
+  },
+  "disposition_hit": {
+   "pack_edit": false,
+   "roles": [
+    "financial_crime_analyst"
+   ]
+  },
+  "explain_difference": {
+   "pack_edit": true,
+   "roles": [
+    "account_manager",
+    "wholesale_manager"
+   ]
+  },
+  "raise_query": {
+   "pack_edit": false,
+   "roles": [
+    "credit_underwriter"
+   ]
+  },
+  "record_cra": {
+   "pack_edit": false,
+   "roles": [
+    "onboarding_analyst",
+    "financial_crime_analyst"
+   ]
+  },
+  "record_manual_check": {
+   "pack_edit": true,
+   "roles": [
+    "onboarding_analyst",
+    "financial_crime_analyst"
+   ]
+  },
+  "record_outcome": {
+   "pack_edit": false,
+   "roles": [
+    "credit_underwriter"
+   ]
+  },
+  "resolve_discrepancy": {
+   "pack_edit": true,
+   "roles": [
+    "account_manager",
+    "wholesale_manager"
+   ]
+  },
+  "resolve_duplicate_party": {
+   "pack_edit": true,
+   "roles": [
+    "account_manager",
+    "wholesale_manager"
+   ]
+  },
+  "resolve_query": {
+   "pack_edit": true,
+   "roles": [
+    "account_manager",
+    "wholesale_manager"
+   ]
+  },
+  "review_section": {
+   "pack_edit": true,
+   "roles": [
+    "account_manager",
+    "wholesale_manager"
+   ]
+  },
+  "run_post_approval": {
+   "pack_edit": false,
+   "roles": [
+    "account_manager",
+    "wholesale_manager",
+    "operations"
+   ]
+  },
+  "run_preparation": {
+   "pack_edit": true,
+   "roles": [
+    "account_manager",
+    "wholesale_manager"
+   ]
+  },
+  "run_submission": {
+   "pack_edit": true,
+   "roles": [
+    "account_manager",
+    "wholesale_manager"
+   ]
+  },
+  "update_handoff": {
+   "pack_edit": false,
+   "roles": [
+    "operations"
+   ]
+  },
+  "upload_document": {
+   "pack_edit": true,
+   "roles": [
+    "account_manager",
+    "wholesale_manager"
+   ]
+  },
+  "view_audit": {
+   "pack_edit": false,
+   "roles": [
+    "account_manager",
+    "wholesale_manager",
+    "financial_crime_analyst",
+    "onboarding_analyst",
+    "pricing_authority",
+    "credit_manager",
+    "credit_underwriter",
+    "operations",
+    "auditor"
+   ]
+  },
+  "view_case": {
+   "pack_edit": false,
+   "roles": [
+    "account_manager",
+    "wholesale_manager",
+    "financial_crime_analyst",
+    "onboarding_analyst",
+    "pricing_authority",
+    "credit_manager",
+    "credit_underwriter",
+    "operations",
+    "auditor"
+   ]
+  }
+ },
+ "ldus": {
+  "case-orchestrator": {
+   "agents": [],
+   "capabilities": [],
+   "components": [
+    "cpa_agents.mesh.orchestrator"
+   ],
+   "concurrency": 4,
+   "kind": "worker",
+   "max_attempts": 4,
+   "model": null,
+   "parallel": [],
+   "shared_tools": [],
+   "status": "active",
+   "tool_modules": []
+  },
+  "document-extraction": {
+   "agents": [],
+   "capabilities": [
+    "CAP-02"
+   ],
+   "components": [
+    "cpa_agents.tools.documents.extract_text"
+   ],
+   "concurrency": 4,
+   "kind": "api",
+   "max_attempts": 4,
+   "model": null,
+   "parallel": [],
+   "shared_tools": [],
+   "status": "active",
+   "tool_modules": []
+  },
+  "due-diligence": {
+   "agents": [
+    "dd_sanctions_agent",
+    "dd_identity_agent",
+    "dd_adverse_media_agent",
+    "dd_summary_agent"
+   ],
+   "capabilities": [
+    "CAP-04"
+   ],
+   "components": [],
+   "concurrency": 4,
+   "kind": "agent",
+   "max_attempts": 4,
+   "model": null,
+   "parallel": [
+    "dd_sanctions_agent",
+    "dd_identity_agent",
+    "dd_adverse_media_agent"
+   ],
+   "shared_tools": [
+    "check_register"
+   ],
+   "status": "active",
+   "tool_modules": [
+    "diligence"
+   ]
+  },
+  "entity": {
+   "agents": [
+    "entity_structure_agent"
+   ],
+   "capabilities": [
+    "CAP-03"
+   ],
+   "components": [],
+   "concurrency": 4,
+   "kind": "agent",
+   "max_attempts": 4,
+   "model": null,
+   "parallel": [],
+   "shared_tools": [],
+   "status": "active",
+   "tool_modules": [
+    "entity"
+   ]
+  },
+  "evidence": {
+   "agents": [
+    "document_ingestion_agent",
+    "gap_consolidator_agent"
+   ],
+   "capabilities": [
+    "CAP-02"
+   ],
+   "components": [],
+   "concurrency": 4,
+   "kind": "agent",
+   "max_attempts": 4,
+   "model": null,
+   "parallel": [],
+   "shared_tools": [],
+   "status": "active",
+   "tool_modules": [
+    "documents"
+   ]
+  },
+  "external-adapters": {
+   "agents": [],
+   "capabilities": [
+    "CAP-03",
+    "CAP-04",
+    "CAP-11"
+   ],
+   "components": [
+    "companies_house",
+    "sanctions",
+    "adverse_media",
+    "credit_reference"
+   ],
+   "concurrency": 4,
+   "kind": "api",
+   "max_attempts": 4,
+   "model": null,
+   "parallel": [],
+   "shared_tools": [],
+   "status": "active",
+   "tool_modules": []
+  },
+  "financial": {
+   "agents": [
+    "financial_analysis_agent"
+   ],
+   "capabilities": [
+    "CAP-05"
+   ],
+   "components": [],
+   "concurrency": 4,
+   "kind": "agent",
+   "max_attempts": 4,
+   "model": null,
+   "parallel": [],
+   "shared_tools": [],
+   "status": "active",
+   "tool_modules": [
+    "financial"
+   ]
+  },
+  "intake": {
+   "agents": [
+    "intake_classifier_agent"
+   ],
+   "capabilities": [
+    "CAP-01"
+   ],
+   "components": [],
+   "concurrency": 4,
+   "kind": "agent",
+   "max_attempts": 4,
+   "model": null,
+   "parallel": [],
+   "shared_tools": [],
+   "status": "active",
+   "tool_modules": [
+    "intake"
+   ]
+  },
+  "master-data": {
+   "agents": [
+    "bureau_external_agent"
+   ],
+   "capabilities": [
+    "CAP-11"
+   ],
+   "components": [],
+   "concurrency": 4,
+   "kind": "agent",
+   "max_attempts": 4,
+   "model": null,
+   "parallel": [],
+   "shared_tools": [],
+   "status": "active",
+   "tool_modules": [
+    "bureau"
+   ]
+  },
+  "narrative": {
+   "agents": [
+    "nd_business_background_agent",
+    "nd_management_assessment_agent",
+    "nd_conduct_performance_agent",
+    "nd_security_esg_agent",
+    "nd_critic_agent"
+   ],
+   "capabilities": [
+    "CAP-06"
+   ],
+   "components": [],
+   "concurrency": 4,
+   "kind": "agent",
+   "max_attempts": 4,
+   "model": null,
+   "parallel": [
+    "nd_business_background_agent",
+    "nd_management_assessment_agent",
+    "nd_conduct_performance_agent",
+    "nd_security_esg_agent"
+   ],
+   "shared_tools": [],
+   "status": "active",
+   "tool_modules": [
+    "narrative"
+   ]
+  },
+  "pack": {
+   "agents": [
+    "pack_request_agent",
+    "pack_validation_agent",
+    "pack_transmit_agent"
+   ],
+   "capabilities": [
+    "CAP-07",
+    "CAP-08"
+   ],
+   "components": [],
+   "concurrency": 4,
+   "kind": "agent",
+   "max_attempts": 4,
+   "model": null,
+   "parallel": [],
+   "shared_tools": [],
+   "status": "active",
+   "tool_modules": [
+    "assembly"
+   ]
+  },
+  "post-approval": {
+   "agents": [
+    "post_approval_agent"
+   ],
+   "capabilities": [
+    "CAP-09",
+    "CAP-10"
+   ],
+   "components": [],
+   "concurrency": 4,
+   "kind": "agent",
+   "max_attempts": 4,
+   "model": null,
+   "parallel": [],
+   "shared_tools": [],
+   "status": "active",
+   "tool_modules": [
+    "post_approval"
+   ]
+  },
+  "review-scheduler": {
+   "agents": [],
+   "capabilities": [
+    "CAP-10"
+   ],
+   "components": [],
+   "concurrency": 4,
+   "kind": "worker",
+   "max_attempts": 4,
+   "model": null,
+   "parallel": [],
+   "shared_tools": [],
+   "status": "planned",
+   "tool_modules": []
+  },
+  "telemetry": {
+   "agents": [],
+   "capabilities": [
+    "CAP-12"
+   ],
+   "components": [],
+   "concurrency": 4,
+   "kind": "worker",
+   "max_attempts": 4,
+   "model": null,
+   "parallel": [],
+   "shared_tools": [],
+   "status": "planned",
+   "tool_modules": []
+  },
+  "workbench-api": {
+   "agents": [],
+   "capabilities": [
+    "CAP-01",
+    "CAP-02",
+    "CAP-03",
+    "CAP-04",
+    "CAP-06",
+    "CAP-07",
+    "CAP-08",
+    "CAP-09"
+   ],
+   "components": [
+    "workbench.app",
+    "workbench.permissions",
+    "workbench.users",
+    "workbench.gates"
+   ],
+   "concurrency": 4,
+   "kind": "api",
+   "max_attempts": 4,
+   "model": null,
+   "parallel": [],
+   "shared_tools": [],
+   "status": "active",
+   "tool_modules": []
+  },
+  "workbench-ui": {
+   "agents": [],
+   "capabilities": [],
+   "components": [
+    "workbench/frontend/dist"
+   ],
+   "concurrency": 4,
+   "kind": "static",
+   "max_attempts": 4,
+   "model": null,
+   "parallel": [],
+   "shared_tools": [],
+   "status": "active",
+   "tool_modules": []
+  }
+ },
+ "policy": {
+  "credit_reference_required": {
+   "configured": false
+  },
+  "escalation_criteria": {
+   "configured": false
+  },
+  "fca_regulatory_scope": {
+   "configured": false
+  },
+  "financial_basis_precedence": {
+   "configured": true
+  },
+  "recency_window_days": {
+   "configured": false
+  },
+  "reconciliation.date_window_days": {
+   "configured": false
+  },
+  "review_cadence": {
+   "configured": false
+  },
+  "tolerances.cashflow_reconciliation_amount": {
+   "configured": false
+  },
+  "tolerances.ownership_percentage_points": {
+   "configured": false
+  },
+  "tolerances.reconciliation_amount": {
+   "configured": false
+  },
+  "tolerances.reconciliation_pct": {
+   "configured": false
+  },
+  "validity_days.adverse_media": {
+   "configured": false
+  },
+  "validity_days.credit_reference_result": {
+   "configured": false
+  },
+  "validity_days.financial_statements": {
+   "configured": false
+  },
+  "validity_days.idv_result": {
+   "configured": false
+  },
+  "validity_days.registry_result": {
+   "configured": false
+  },
+  "validity_days.sanctions_screening": {
+   "configured": false
+  }
+ },
+ "roles": {
+  "account_manager": "Account Manager",
+  "auditor": "Auditor",
+  "credit_manager": "Credit Manager (exceptions)",
+  "credit_underwriter": "Credit Underwriter",
+  "financial_crime_analyst": "Financial Crime Analyst",
+  "onboarding_analyst": "Onboarding Analyst",
+  "operations": "Operations",
+  "pricing_authority": "Pricing Authority",
+  "wholesale_manager": "Wholesale Manager"
+ },
+ "state_keys": {
+  "approved_terms": {
+   "read_by_agents": [
+    "post_approval_agent"
+   ],
+   "read_by_gate": false,
+   "read_by_tools": [
+    "post_approval.check_case_closure"
+   ],
+   "written_by_agents": [
+    "post_approval_agent"
+   ],
+   "written_by_tools": [
+    "post_approval.initiate_handoffs"
+   ]
+  },
+  "borrowing_profile": {
+   "read_by_agents": [
+    "nd_business_background_agent",
+    "nd_conduct_performance_agent",
+    "nd_management_assessment_agent",
+    "nd_security_esg_agent"
+   ],
+   "read_by_gate": false,
+   "read_by_tools": [],
+   "written_by_agents": [
+    "financial_analysis_agent"
+   ],
+   "written_by_tools": [
+    "financial.calculate_measures"
+   ]
+  },
+  "case_id": {
+   "read_by_agents": [
+    "bureau_external_agent",
+    "dd_adverse_media_agent",
+    "dd_identity_agent",
+    "dd_sanctions_agent",
+    "dd_summary_agent",
+    "document_ingestion_agent",
+    "entity_structure_agent",
+    "financial_analysis_agent",
+    "gap_consolidator_agent",
+    "intake_classifier_agent",
+    "nd_business_background_agent",
+    "nd_conduct_performance_agent",
+    "nd_critic_agent",
+    "nd_management_assessment_agent",
+    "nd_security_esg_agent",
+    "pack_request_agent",
+    "pack_transmit_agent",
+    "pack_validation_agent",
+    "post_approval_agent"
+   ],
+   "read_by_gate": false,
+   "read_by_tools": [
+    "assembly.list_credit_queries",
+    "assembly.transmit_pack",
+    "bureau.lookup_held_data",
+    "intake.find_related_cases",
+    "intake.register_case",
+    "narrative.save_template_section"
+   ],
+   "written_by_agents": [
+    "intake_classifier_agent"
+   ],
+   "written_by_tools": [
+    "intake.register_case"
+   ]
+  },
+  "case_types": {
+   "read_by_agents": [
+    "bureau_external_agent",
+    "dd_adverse_media_agent",
+    "dd_identity_agent",
+    "dd_sanctions_agent",
+    "dd_summary_agent",
+    "document_ingestion_agent",
+    "entity_structure_agent",
+    "financial_analysis_agent",
+    "gap_consolidator_agent",
+    "intake_classifier_agent",
+    "nd_business_background_agent",
+    "nd_conduct_performance_agent",
+    "nd_critic_agent",
+    "nd_management_assessment_agent",
+    "nd_security_esg_agent",
+    "pack_request_agent",
+    "pack_transmit_agent",
+    "pack_validation_agent",
+    "post_approval_agent"
+   ],
+   "read_by_gate": false,
+   "read_by_tools": [
+    "intake.get_requirement_checklist"
+   ],
+   "written_by_agents": [
+    "intake_classifier_agent"
+   ],
+   "written_by_tools": [
+    "intake.register_case"
+   ]
+  },
+  "check_register": {
+   "read_by_agents": [
+    "gap_consolidator_agent"
+   ],
+   "read_by_gate": false,
+   "read_by_tools": [],
+   "written_by_agents": [
+    "dd_identity_agent",
+    "dd_summary_agent",
+    "gap_consolidator_agent"
+   ],
+   "written_by_tools": [
+    "diligence.check_register"
+   ]
+  },
+  "checklist": {
+   "read_by_agents": [
+    "dd_adverse_media_agent",
+    "dd_identity_agent",
+    "dd_sanctions_agent",
+    "dd_summary_agent",
+    "document_ingestion_agent",
+    "entity_structure_agent",
+    "gap_consolidator_agent",
+    "intake_classifier_agent"
+   ],
+   "read_by_gate": true,
+   "read_by_tools": [
+    "diligence.check_register",
+    "documents.list_info_gaps"
+   ],
+   "written_by_agents": [
+    "intake_classifier_agent"
+   ],
+   "written_by_tools": [
+    "intake.get_requirement_checklist"
+   ]
+  },
+  "checks": {
+   "read_by_agents": [
+    "dd_adverse_media_agent",
+    "dd_identity_agent",
+    "dd_sanctions_agent",
+    "dd_summary_agent"
+   ],
+   "read_by_gate": true,
+   "read_by_tools": [
+    "diligence.check_register"
+   ],
+   "written_by_agents": [
+    "dd_adverse_media_agent",
+    "dd_identity_agent",
+    "dd_sanctions_agent"
+   ],
+   "written_by_tools": [
+    "diligence.record_check_result"
+   ]
+  },
+  "conditions": {
+   "read_by_agents": [
+    "post_approval_agent"
+   ],
+   "read_by_gate": false,
+   "read_by_tools": [
+    "post_approval.initiate_handoffs"
+   ],
+   "written_by_agents": [],
+   "written_by_tools": []
+  },
+  "conditions_status": {
+   "read_by_agents": [
+    "post_approval_agent"
+   ],
+   "read_by_gate": false,
+   "read_by_tools": [
+    "post_approval.check_case_closure",
+    "post_approval.initiate_handoffs"
+   ],
+   "written_by_agents": [
+    "post_approval_agent"
+   ],
+   "written_by_tools": [
+    "post_approval.initiate_handoffs"
+   ]
+  },
+  "cra_recorded_by": {
+   "read_by_agents": [
+    "dd_adverse_media_agent",
+    "dd_identity_agent",
+    "dd_sanctions_agent",
+    "dd_summary_agent"
+   ],
+   "read_by_gate": true,
+   "read_by_tools": [
+    "diligence.check_register"
+   ],
+   "written_by_agents": [],
+   "written_by_tools": []
+  },
+  "credit_outcome": {
+   "read_by_agents": [
+    "post_approval_agent"
+   ],
+   "read_by_gate": false,
+   "read_by_tools": [
+    "post_approval.initiate_handoffs"
+   ],
+   "written_by_agents": [],
+   "written_by_tools": []
+  },
+  "credit_reference": {
+   "read_by_agents": [
+    "nd_business_background_agent",
+    "nd_conduct_performance_agent",
+    "nd_management_assessment_agent",
+    "nd_security_esg_agent"
+   ],
+   "read_by_gate": true,
+   "read_by_tools": [
+    "bureau.credit_reference_lookup"
+   ],
+   "written_by_agents": [
+    "bureau_external_agent"
+   ],
+   "written_by_tools": [
+    "bureau.credit_reference_lookup"
+   ]
+  },
+  "critic_findings": {
+   "read_by_agents": [],
+   "read_by_gate": false,
+   "read_by_tools": [],
+   "written_by_agents": [
+    "nd_critic_agent"
+   ],
+   "written_by_tools": [
+    "narrative.review_drafts"
+   ]
+  },
+  "dealer_name": {
+   "read_by_agents": [
+    "bureau_external_agent",
+    "dd_adverse_media_agent",
+    "dd_identity_agent",
+    "dd_sanctions_agent",
+    "dd_summary_agent",
+    "document_ingestion_agent",
+    "entity_structure_agent",
+    "financial_analysis_agent",
+    "gap_consolidator_agent",
+    "intake_classifier_agent",
+    "nd_business_background_agent",
+    "nd_conduct_performance_agent",
+    "nd_critic_agent",
+    "nd_management_assessment_agent",
+    "nd_security_esg_agent",
+    "pack_request_agent",
+    "pack_transmit_agent",
+    "pack_validation_agent",
+    "post_approval_agent"
+   ],
+   "read_by_gate": false,
+   "read_by_tools": [
+    "bureau.lookup_held_data",
+    "entity.compare_with_registry",
+    "intake.find_related_cases"
+   ],
+   "written_by_agents": [
+    "intake_classifier_agent"
+   ],
+   "written_by_tools": [
+    "intake.register_case"
+   ]
+  },
+  "difference_explanations": {
+   "read_by_agents": [
+    "financial_analysis_agent"
+   ],
+   "read_by_gate": false,
+   "read_by_tools": [],
+   "written_by_agents": [],
+   "written_by_tools": []
+  },
+  "documents": {
+   "read_by_agents": [
+    "document_ingestion_agent",
+    "financial_analysis_agent"
+   ],
+   "read_by_gate": false,
+   "read_by_tools": [],
+   "written_by_agents": [],
+   "written_by_tools": []
+  },
+  "exceptions": {
+   "read_by_agents": [],
+   "read_by_gate": true,
+   "read_by_tools": [],
+   "written_by_agents": [],
+   "written_by_tools": []
+  },
+  "facilities": {
+   "read_by_agents": [
+    "financial_analysis_agent"
+   ],
+   "read_by_gate": false,
+   "read_by_tools": [
+    "financial.calculate_measures",
+    "financial.record_facility"
+   ],
+   "written_by_agents": [
+    "financial_analysis_agent"
+   ],
+   "written_by_tools": [
+    "financial.record_facility"
+   ]
+  },
+  "financial_quality_flags": {
+   "read_by_agents": [
+    "nd_business_background_agent",
+    "nd_conduct_performance_agent",
+    "nd_management_assessment_agent",
+    "nd_security_esg_agent"
+   ],
+   "read_by_gate": false,
+   "read_by_tools": [],
+   "written_by_agents": [
+    "financial_analysis_agent"
+   ],
+   "written_by_tools": [
+    "financial.financial_quality_flags"
+   ]
+  },
+  "financial_statement_versions": {
+   "read_by_agents": [
+    "document_ingestion_agent"
+   ],
+   "read_by_gate": false,
+   "read_by_tools": [
+    "documents.import_ixbrl_accounts",
+    "documents.record_financial_statement",
+    "documents.record_statement_from_cells",
+    "financial.financial_quality_flags"
+   ],
+   "written_by_agents": [
+    "document_ingestion_agent"
+   ],
+   "written_by_tools": [
+    "documents.import_ixbrl_accounts",
+    "documents.record_financial_statement",
+    "documents.record_statement_from_cells"
+   ]
+  },
+  "financial_statements": {
+   "read_by_agents": [
+    "financial_analysis_agent"
+   ],
+   "read_by_gate": false,
+   "read_by_tools": [
+    "documents.import_ixbrl_accounts",
+    "documents.record_financial_statement",
+    "documents.record_statement_from_cells",
+    "financial.calculate_measures",
+    "financial.financial_quality_flags"
+   ],
+   "written_by_agents": [
+    "document_ingestion_agent"
+   ],
+   "written_by_tools": [
+    "documents.import_ixbrl_accounts",
+    "documents.record_financial_statement",
+    "documents.record_statement_from_cells"
+   ]
+  },
+  "gate_result": {
+   "read_by_agents": [
+    "pack_transmit_agent",
+    "pack_validation_agent"
+   ],
+   "read_by_gate": false,
+   "read_by_tools": [],
+   "written_by_agents": [
+    "pack_request_agent",
+    "pack_transmit_agent",
+    "pack_validation_agent"
+   ],
+   "written_by_tools": [
+    "assembly.run_completeness_gate"
+   ]
+  },
+  "gate_status": {
+   "read_by_agents": [],
+   "read_by_gate": false,
+   "read_by_tools": [
+    "assembly.request_submission_authorisation"
+   ],
+   "written_by_agents": [
+    "pack_request_agent",
+    "pack_transmit_agent",
+    "pack_validation_agent"
+   ],
+   "written_by_tools": [
+    "assembly.run_completeness_gate"
+   ]
+  },
+  "handoffs": {
+   "read_by_agents": [
+    "post_approval_agent"
+   ],
+   "read_by_gate": false,
+   "read_by_tools": [
+    "post_approval.check_case_closure",
+    "post_approval.initiate_handoffs"
+   ],
+   "written_by_agents": [
+    "post_approval_agent"
+   ],
+   "written_by_tools": [
+    "post_approval.initiate_handoffs"
+   ]
+  },
+  "held_cases": {
+   "read_by_agents": [
+    "bureau_external_agent"
+   ],
+   "read_by_gate": false,
+   "read_by_tools": [],
+   "written_by_agents": [
+    "bureau_external_agent"
+   ],
+   "written_by_tools": [
+    "bureau.lookup_held_data"
+   ]
+  },
+  "hits_open": {
+   "read_by_agents": [
+    "dd_adverse_media_agent",
+    "dd_identity_agent",
+    "dd_sanctions_agent",
+    "dd_summary_agent"
+   ],
+   "read_by_gate": true,
+   "read_by_tools": [
+    "diligence.check_register"
+   ],
+   "written_by_agents": [
+    "dd_adverse_media_agent",
+    "dd_identity_agent",
+    "dd_sanctions_agent"
+   ],
+   "written_by_tools": [
+    "diligence.record_check_result"
+   ]
+  },
+  "info_items": {
+   "read_by_agents": [
+    "bureau_external_agent",
+    "dd_identity_agent",
+    "document_ingestion_agent"
+   ],
+   "read_by_gate": true,
+   "read_by_tools": [
+    "bureau.credit_reference_lookup",
+    "documents.import_ixbrl_accounts",
+    "documents.list_info_gaps",
+    "documents.record_financial_statement",
+    "documents.record_statement_from_cells"
+   ],
+   "written_by_agents": [
+    "document_ingestion_agent"
+   ],
+   "written_by_tools": [
+    "documents.import_ixbrl_accounts",
+    "documents.record_financial_statement",
+    "documents.record_info_item",
+    "documents.record_statement_from_cells"
+   ]
+  },
+  "info_requests": {
+   "read_by_agents": [
+    "document_ingestion_agent",
+    "gap_consolidator_agent"
+   ],
+   "read_by_gate": false,
+   "read_by_tools": [
+    "documents.list_info_gaps",
+    "documents.record_info_request"
+   ],
+   "written_by_agents": [
+    "document_ingestion_agent",
+    "gap_consolidator_agent"
+   ],
+   "written_by_tools": [
+    "documents.record_info_request"
+   ]
+  },
+  "lending_request": {
+   "read_by_agents": [
+    "financial_analysis_agent",
+    "nd_business_background_agent",
+    "nd_conduct_performance_agent",
+    "nd_management_assessment_agent",
+    "nd_security_esg_agent",
+    "pack_request_agent",
+    "post_approval_agent"
+   ],
+   "read_by_gate": true,
+   "read_by_tools": [
+    "assembly.request_pricing_authorisation",
+    "financial.calculate_measures",
+    "post_approval.initiate_handoffs"
+   ],
+   "written_by_agents": [
+    "pack_request_agent",
+    "pack_validation_agent"
+   ],
+   "written_by_tools": [
+    "assembly.record_lending_request"
+   ]
+  },
+  "measures": {
+   "read_by_agents": [
+    "financial_analysis_agent",
+    "nd_business_background_agent",
+    "nd_conduct_performance_agent",
+    "nd_critic_agent",
+    "nd_management_assessment_agent",
+    "nd_security_esg_agent"
+   ],
+   "read_by_gate": true,
+   "read_by_tools": [
+    "narrative.review_drafts"
+   ],
+   "written_by_agents": [
+    "financial_analysis_agent"
+   ],
+   "written_by_tools": [
+    "financial.calculate_measures"
+   ]
+  },
+  "measures_basis": {
+   "read_by_agents": [
+    "nd_business_background_agent",
+    "nd_conduct_performance_agent",
+    "nd_management_assessment_agent",
+    "nd_security_esg_agent"
+   ],
+   "read_by_gate": false,
+   "read_by_tools": [],
+   "written_by_agents": [
+    "financial_analysis_agent"
+   ],
+   "written_by_tools": [
+    "financial.calculate_measures"
+   ]
+  },
+  "measures_detail": {
+   "read_by_agents": [
+    "nd_business_background_agent",
+    "nd_conduct_performance_agent",
+    "nd_management_assessment_agent",
+    "nd_security_esg_agent"
+   ],
+   "read_by_gate": false,
+   "read_by_tools": [],
+   "written_by_agents": [
+    "financial_analysis_agent"
+   ],
+   "written_by_tools": [
+    "financial.calculate_measures"
+   ]
+  },
+  "next_review": {
+   "read_by_agents": [
+    "post_approval_agent"
+   ],
+   "read_by_gate": false,
+   "read_by_tools": [],
+   "written_by_agents": [
+    "post_approval_agent"
+   ],
+   "written_by_tools": [
+    "post_approval.next_review_date"
+   ]
+  },
+  "notes": {
+   "read_by_agents": [
+    "document_ingestion_agent",
+    "nd_business_background_agent",
+    "nd_conduct_performance_agent",
+    "nd_management_assessment_agent",
+    "nd_security_esg_agent"
+   ],
+   "read_by_gate": false,
+   "read_by_tools": [],
+   "written_by_agents": [
+    "document_ingestion_agent"
+   ],
+   "written_by_tools": [
+    "documents.record_note"
+   ]
+  },
+  "owner": {
+   "read_by_agents": [
+    "bureau_external_agent",
+    "dd_adverse_media_agent",
+    "dd_identity_agent",
+    "dd_sanctions_agent",
+    "dd_summary_agent",
+    "document_ingestion_agent",
+    "entity_structure_agent",
+    "financial_analysis_agent",
+    "gap_consolidator_agent",
+    "intake_classifier_agent",
+    "nd_business_background_agent",
+    "nd_conduct_performance_agent",
+    "nd_critic_agent",
+    "nd_management_assessment_agent",
+    "nd_security_esg_agent",
+    "pack_request_agent",
+    "pack_transmit_agent",
+    "pack_validation_agent",
+    "post_approval_agent"
+   ],
+   "read_by_gate": false,
+   "read_by_tools": [
+    "assembly.record_lending_request",
+    "assembly.request_submission_authorisation",
+    "assembly.transmit_pack",
+    "documents.record_info_request"
+   ],
+   "written_by_agents": [
+    "intake_classifier_agent"
+   ],
+   "written_by_tools": [
+    "intake.register_case"
+   ]
+  },
+  "ownership": {
+   "read_by_agents": [
+    "entity_structure_agent",
+    "nd_business_background_agent",
+    "nd_conduct_performance_agent",
+    "nd_management_assessment_agent",
+    "nd_security_esg_agent"
+   ],
+   "read_by_gate": false,
+   "read_by_tools": [],
+   "written_by_agents": [
+    "entity_structure_agent"
+   ],
+   "written_by_tools": [
+    "entity.compare_with_registry"
+   ]
+  },
+  "parties": {
+   "read_by_agents": [
+    "dd_adverse_media_agent",
+    "dd_identity_agent",
+    "dd_sanctions_agent",
+    "dd_summary_agent",
+    "entity_structure_agent",
+    "nd_business_background_agent",
+    "nd_conduct_performance_agent",
+    "nd_management_assessment_agent",
+    "nd_security_esg_agent"
+   ],
+   "read_by_gate": false,
+   "read_by_tools": [
+    "entity.compare_with_registry",
+    "entity.record_party"
+   ],
+   "written_by_agents": [
+    "entity_structure_agent"
+   ],
+   "written_by_tools": [
+    "entity.compare_with_registry",
+    "entity.record_party"
+   ]
+  },
+  "party_seq": {
+   "read_by_agents": [],
+   "read_by_gate": false,
+   "read_by_tools": [],
+   "written_by_agents": [
+    "entity_structure_agent"
+   ],
+   "written_by_tools": [
+    "entity.record_party"
+   ]
+  },
+  "pending_human": {
+   "read_by_agents": [
+    "pack_validation_agent"
+   ],
+   "read_by_gate": false,
+   "read_by_tools": [
+    "assembly.request_pricing_authorisation",
+    "assembly.request_submission_authorisation",
+    "diligence.request_hit_disposition"
+   ],
+   "written_by_agents": [
+    "dd_adverse_media_agent",
+    "dd_sanctions_agent",
+    "dd_summary_agent",
+    "pack_request_agent",
+    "pack_validation_agent"
+   ],
+   "written_by_tools": [
+    "assembly.request_pricing_authorisation",
+    "assembly.request_submission_authorisation",
+    "diligence.request_hit_disposition"
+   ]
+  },
+  "possible_duplicates": {
+   "read_by_agents": [],
+   "read_by_gate": true,
+   "read_by_tools": [
+    "entity.record_party"
+   ],
+   "written_by_agents": [
+    "entity_structure_agent"
+   ],
+   "written_by_tools": [
+    "entity.record_party"
+   ]
+  },
+  "pricing_authorised_by": {
+   "read_by_agents": [],
+   "read_by_gate": true,
+   "read_by_tools": [
+    "assembly.record_lending_request"
+   ],
+   "written_by_agents": [
+    "pack_request_agent",
+    "pack_validation_agent"
+   ],
+   "written_by_tools": [
+    "assembly.record_lending_request"
+   ]
+  },
+  "received_at": {
+   "read_by_agents": [
+    "bureau_external_agent",
+    "dd_adverse_media_agent",
+    "dd_identity_agent",
+    "dd_sanctions_agent",
+    "dd_summary_agent",
+    "document_ingestion_agent",
+    "entity_structure_agent",
+    "financial_analysis_agent",
+    "gap_consolidator_agent",
+    "intake_classifier_agent",
+    "nd_business_background_agent",
+    "nd_conduct_performance_agent",
+    "nd_critic_agent",
+    "nd_management_assessment_agent",
+    "nd_security_esg_agent",
+    "pack_request_agent",
+    "pack_transmit_agent",
+    "pack_validation_agent",
+    "post_approval_agent"
+   ],
+   "read_by_gate": false,
+   "read_by_tools": [],
+   "written_by_agents": [
+    "intake_classifier_agent"
+   ],
+   "written_by_tools": [
+    "intake.register_case"
+   ]
+  },
+  "reconciliation": {
+   "read_by_agents": [
+    "nd_business_background_agent",
+    "nd_conduct_performance_agent",
+    "nd_management_assessment_agent",
+    "nd_security_esg_agent"
+   ],
+   "read_by_gate": false,
+   "read_by_tools": [],
+   "written_by_agents": [
+    "financial_analysis_agent"
+   ],
+   "written_by_tools": [
+    "financial.reconcile_financials"
+   ]
+  },
+  "registered_number": {
+   "read_by_agents": [
+    "bureau_external_agent",
+    "dd_adverse_media_agent",
+    "dd_identity_agent",
+    "dd_sanctions_agent",
+    "dd_summary_agent",
+    "document_ingestion_agent",
+    "entity_structure_agent",
+    "financial_analysis_agent",
+    "gap_consolidator_agent",
+    "intake_classifier_agent",
+    "nd_business_background_agent",
+    "nd_conduct_performance_agent",
+    "nd_critic_agent",
+    "nd_management_assessment_agent",
+    "nd_security_esg_agent",
+    "pack_request_agent",
+    "pack_transmit_agent",
+    "pack_validation_agent",
+    "post_approval_agent"
+   ],
+   "read_by_gate": false,
+   "read_by_tools": [
+    "bureau.credit_reference_lookup",
+    "bureau.lookup_held_data",
+    "entity.compare_with_registry",
+    "intake.find_related_cases"
+   ],
+   "written_by_agents": [
+    "intake_classifier_agent"
+   ],
+   "written_by_tools": [
+    "intake.register_case"
+   ]
+  },
+  "registry_discrepancies": {
+   "read_by_agents": [
+    "entity_structure_agent",
+    "gap_consolidator_agent"
+   ],
+   "read_by_gate": true,
+   "read_by_tools": [],
+   "written_by_agents": [
+    "entity_structure_agent"
+   ],
+   "written_by_tools": [
+    "entity.compare_with_registry"
+   ]
+  },
+  "registry_record": {
+   "read_by_agents": [
+    "bureau_external_agent",
+    "entity_structure_agent",
+    "nd_business_background_agent",
+    "nd_conduct_performance_agent",
+    "nd_management_assessment_agent",
+    "nd_security_esg_agent"
+   ],
+   "read_by_gate": true,
+   "read_by_tools": [
+    "entity.compare_with_registry"
+   ],
+   "written_by_agents": [
+    "entity_structure_agent"
+   ],
+   "written_by_tools": [
+    "entity.companies_house_lookup"
+   ]
+  },
+  "related_cases": {
+   "read_by_agents": [
+    "intake_classifier_agent",
+    "nd_business_background_agent",
+    "nd_conduct_performance_agent",
+    "nd_management_assessment_agent",
+    "nd_security_esg_agent"
+   ],
+   "read_by_gate": false,
+   "read_by_tools": [],
+   "written_by_agents": [
+    "intake_classifier_agent"
+   ],
+   "written_by_tools": [
+    "intake.find_related_cases"
+   ]
+  },
+  "request_text": {
+   "read_by_agents": [
+    "document_ingestion_agent",
+    "entity_structure_agent",
+    "financial_analysis_agent",
+    "intake_classifier_agent",
+    "pack_request_agent"
+   ],
+   "read_by_gate": false,
+   "read_by_tools": [],
+   "written_by_agents": [],
+   "written_by_tools": []
+  },
+  "sections": {
+   "read_by_agents": [
+    "nd_critic_agent"
+   ],
+   "read_by_gate": true,
+   "read_by_tools": [
+    "narrative.review_drafts",
+    "narrative.save_template_section"
+   ],
+   "written_by_agents": [
+    "nd_business_background_agent",
+    "nd_conduct_performance_agent",
+    "nd_management_assessment_agent",
+    "nd_security_esg_agent"
+   ],
+   "written_by_tools": [
+    "narrative.save_template_section"
+   ]
+  },
+  "security": {
+   "read_by_agents": [
+    "financial_analysis_agent",
+    "nd_business_background_agent",
+    "nd_conduct_performance_agent",
+    "nd_management_assessment_agent",
+    "nd_security_esg_agent"
+   ],
+   "read_by_gate": false,
+   "read_by_tools": [
+    "financial.calculate_measures"
+   ],
+   "written_by_agents": [
+    "financial_analysis_agent"
+   ],
+   "written_by_tools": [
+    "financial.record_security"
+   ]
+  },
+  "source": {
+   "read_by_agents": [
+    "bureau_external_agent",
+    "dd_adverse_media_agent",
+    "dd_identity_agent",
+    "dd_sanctions_agent",
+    "dd_summary_agent",
+    "document_ingestion_agent",
+    "entity_structure_agent",
+    "financial_analysis_agent",
+    "gap_consolidator_agent",
+    "intake_classifier_agent",
+    "nd_business_background_agent",
+    "nd_conduct_performance_agent",
+    "nd_critic_agent",
+    "nd_management_assessment_agent",
+    "nd_security_esg_agent",
+    "pack_request_agent",
+    "pack_transmit_agent",
+    "pack_validation_agent",
+    "post_approval_agent"
+   ],
+   "read_by_gate": false,
+   "read_by_tools": [],
+   "written_by_agents": [
+    "intake_classifier_agent"
+   ],
+   "written_by_tools": [
+    "intake.register_case"
+   ]
+  },
+  "submission_authorised_by": {
+   "read_by_agents": [
+    "pack_transmit_agent"
+   ],
+   "read_by_gate": false,
+   "read_by_tools": [
+    "assembly.transmit_pack"
+   ],
+   "written_by_agents": [],
+   "written_by_tools": []
+  },
+  "submitted": {
+   "read_by_agents": [
+    "pack_transmit_agent"
+   ],
+   "read_by_gate": false,
+   "read_by_tools": [
+    "assembly.transmit_pack"
+   ],
+   "written_by_agents": [
+    "pack_transmit_agent"
+   ],
+   "written_by_tools": [
+    "assembly.transmit_pack"
+   ]
+  },
+  "tieouts": {
+   "read_by_agents": [
+    "document_ingestion_agent"
+   ],
+   "read_by_gate": false,
+   "read_by_tools": [
+    "documents.verify_total"
+   ],
+   "written_by_agents": [
+    "document_ingestion_agent"
+   ],
+   "written_by_tools": [
+    "documents.verify_total"
+   ]
+  },
+  "unreadable_documents": {
+   "read_by_agents": [
+    "gap_consolidator_agent"
+   ],
+   "read_by_gate": false,
+   "read_by_tools": [],
+   "written_by_agents": [],
+   "written_by_tools": []
+  },
+  "verifications": {
+   "read_by_agents": [
+    "nd_business_background_agent",
+    "nd_conduct_performance_agent",
+    "nd_management_assessment_agent",
+    "nd_security_esg_agent"
+   ],
+   "read_by_gate": false,
+   "read_by_tools": [],
+   "written_by_agents": [
+    "entity_structure_agent"
+   ],
+   "written_by_tools": [
+    "entity.record_verification"
+   ]
+  }
+ },
+ "tools": {
+  "assembly.list_credit_queries": {
+   "dynamic": false,
+   "module": "assembly",
+   "name": "list_credit_queries",
+   "owner_ldu": "pack",
+   "partitioned_writes": [],
+   "reads": [
+    "case_id"
+   ],
+   "reads_all": false,
+   "used_by": [
+    "pack_transmit_agent"
+   ],
+   "writes": []
+  },
+  "assembly.record_lending_request": {
+   "dynamic": false,
+   "module": "assembly",
+   "name": "record_lending_request",
+   "owner_ldu": "pack",
+   "partitioned_writes": [],
+   "reads": [
+    "owner",
+    "pricing_authorised_by"
+   ],
+   "reads_all": false,
+   "used_by": [
+    "pack_request_agent",
+    "pack_validation_agent"
+   ],
+   "writes": [
+    "lending_request",
+    "pricing_authorised_by"
+   ]
+  },
+  "assembly.request_pricing_authorisation": {
+   "dynamic": false,
+   "module": "assembly",
+   "name": "request_pricing_authorisation",
+   "owner_ldu": "pack",
+   "partitioned_writes": [
+    "pending_human"
+   ],
+   "reads": [
+    "lending_request",
+    "pending_human"
+   ],
+   "reads_all": false,
+   "used_by": [
+    "pack_request_agent",
+    "pack_validation_agent"
+   ],
+   "writes": [
+    "pending_human"
+   ]
+  },
+  "assembly.request_submission_authorisation": {
+   "dynamic": false,
+   "module": "assembly",
+   "name": "request_submission_authorisation",
+   "owner_ldu": "pack",
+   "partitioned_writes": [
+    "pending_human"
+   ],
+   "reads": [
+    "gate_status",
+    "owner",
+    "pending_human"
+   ],
+   "reads_all": false,
+   "used_by": [
+    "pack_request_agent",
+    "pack_validation_agent"
+   ],
+   "writes": [
+    "pending_human"
+   ]
+  },
+  "assembly.run_completeness_gate": {
+   "dynamic": false,
+   "module": "assembly",
+   "name": "run_completeness_gate",
+   "owner_ldu": "pack",
+   "partitioned_writes": [],
+   "reads": [],
+   "reads_all": true,
+   "used_by": [
+    "pack_request_agent",
+    "pack_transmit_agent",
+    "pack_validation_agent"
+   ],
+   "writes": [
+    "gate_result",
+    "gate_status"
+   ]
+  },
+  "assembly.transmit_pack": {
+   "dynamic": false,
+   "module": "assembly",
+   "name": "transmit_pack",
+   "owner_ldu": "pack",
+   "partitioned_writes": [],
+   "reads": [
+    "case_id",
+    "owner",
+    "submission_authorised_by",
+    "submitted"
+   ],
+   "reads_all": true,
+   "used_by": [
+    "pack_transmit_agent"
+   ],
+   "writes": [
+    "submitted"
+   ]
+  },
+  "bureau.assess_staleness": {
+   "dynamic": false,
+   "module": "bureau",
+   "name": "assess_staleness",
+   "owner_ldu": "master-data",
+   "partitioned_writes": [],
+   "reads": [],
+   "reads_all": false,
+   "used_by": [
+    "bureau_external_agent"
+   ],
+   "writes": []
+  },
+  "bureau.credit_reference_lookup": {
+   "dynamic": false,
+   "module": "bureau",
+   "name": "credit_reference_lookup",
+   "owner_ldu": "master-data",
+   "partitioned_writes": [],
+   "reads": [
+    "credit_reference",
+    "info_items",
+    "registered_number"
+   ],
+   "reads_all": false,
+   "used_by": [
+    "bureau_external_agent"
+   ],
+   "writes": [
+    "credit_reference"
+   ]
+  },
+  "bureau.lookup_held_data": {
+   "dynamic": false,
+   "module": "bureau",
+   "name": "lookup_held_data",
+   "owner_ldu": "master-data",
+   "partitioned_writes": [],
+   "reads": [
+    "case_id",
+    "dealer_name",
+    "registered_number"
+   ],
+   "reads_all": false,
+   "used_by": [
+    "bureau_external_agent"
+   ],
+   "writes": [
+    "held_cases"
+   ]
+  },
+  "diligence.adverse_media_search": {
+   "dynamic": false,
+   "module": "diligence",
+   "name": "adverse_media_search",
+   "owner_ldu": "due-diligence",
+   "partitioned_writes": [],
+   "reads": [],
+   "reads_all": false,
+   "used_by": [
+    "dd_adverse_media_agent"
+   ],
+   "writes": []
+  },
+  "diligence.check_register": {
+   "dynamic": false,
+   "module": "diligence",
+   "name": "check_register",
+   "owner_ldu": "due-diligence",
+   "partitioned_writes": [],
+   "reads": [
+    "checklist",
+    "checks",
+    "cra_recorded_by",
+    "hits_open"
+   ],
+   "reads_all": false,
+   "used_by": [
+    "dd_identity_agent",
+    "dd_summary_agent",
+    "gap_consolidator_agent"
+   ],
+   "writes": [
+    "check_register"
+   ]
+  },
+  "diligence.record_check_result": {
+   "dynamic": false,
+   "module": "diligence",
+   "name": "record_check_result",
+   "owner_ldu": "due-diligence",
+   "partitioned_writes": [
+    "checks",
+    "hits_open"
+   ],
+   "reads": [],
+   "reads_all": false,
+   "used_by": [
+    "dd_adverse_media_agent",
+    "dd_identity_agent",
+    "dd_sanctions_agent"
+   ],
+   "writes": [
+    "checks",
+    "hits_open"
+   ]
+  },
+  "diligence.request_hit_disposition": {
+   "dynamic": false,
+   "module": "diligence",
+   "name": "request_hit_disposition",
+   "owner_ldu": "due-diligence",
+   "partitioned_writes": [
+    "pending_human"
+   ],
+   "reads": [
+    "pending_human"
+   ],
+   "reads_all": false,
+   "used_by": [
+    "dd_adverse_media_agent",
+    "dd_sanctions_agent",
+    "dd_summary_agent"
+   ],
+   "writes": [
+    "pending_human"
+   ]
+  },
+  "diligence.sanctions_screen": {
+   "dynamic": false,
+   "module": "diligence",
+   "name": "sanctions_screen",
+   "owner_ldu": "due-diligence",
+   "partitioned_writes": [],
+   "reads": [],
+   "reads_all": false,
+   "used_by": [
+    "dd_sanctions_agent"
+   ],
+   "writes": []
+  },
+  "documents.document_outline": {
+   "dynamic": false,
+   "module": "documents",
+   "name": "document_outline",
+   "owner_ldu": "evidence",
+   "partitioned_writes": [],
+   "reads": [],
+   "reads_all": false,
+   "used_by": [
+    "document_ingestion_agent"
+   ],
+   "writes": []
+  },
+  "documents.find_in_document": {
+   "dynamic": false,
+   "module": "documents",
+   "name": "find_in_document",
+   "owner_ldu": "evidence",
+   "partitioned_writes": [],
+   "reads": [],
+   "reads_all": false,
+   "used_by": [
+    "document_ingestion_agent"
+   ],
+   "writes": []
+  },
+  "documents.import_ixbrl_accounts": {
+   "dynamic": false,
+   "module": "documents",
+   "name": "import_ixbrl_accounts",
+   "owner_ldu": "evidence",
+   "partitioned_writes": [
+    "info_items"
+   ],
+   "reads": [
+    "financial_statement_versions",
+    "financial_statements",
+    "info_items"
+   ],
+   "reads_all": false,
+   "used_by": [
+    "document_ingestion_agent"
+   ],
+   "writes": [
+    "financial_statement_versions",
+    "financial_statements",
+    "info_items"
+   ]
+  },
+  "documents.list_case_documents": {
+   "dynamic": false,
+   "module": "documents",
+   "name": "list_case_documents",
+   "owner_ldu": "evidence",
+   "partitioned_writes": [],
+   "reads": [],
+   "reads_all": false,
+   "used_by": [
+    "document_ingestion_agent"
+   ],
+   "writes": []
+  },
+  "documents.list_info_gaps": {
+   "dynamic": false,
+   "module": "documents",
+   "name": "list_info_gaps",
+   "owner_ldu": "evidence",
+   "partitioned_writes": [],
+   "reads": [
+    "checklist",
+    "info_items",
+    "info_requests"
+   ],
+   "reads_all": false,
+   "used_by": [
+    "document_ingestion_agent",
+    "gap_consolidator_agent"
+   ],
+   "writes": []
+  },
+  "documents.read_document": {
+   "dynamic": false,
+   "module": "documents",
+   "name": "read_document",
+   "owner_ldu": "evidence",
+   "partitioned_writes": [],
+   "reads": [],
+   "reads_all": false,
+   "used_by": [
+    "document_ingestion_agent"
+   ],
+   "writes": []
+  },
+  "documents.read_pages": {
+   "dynamic": false,
+   "module": "documents",
+   "name": "read_pages",
+   "owner_ldu": "evidence",
+   "partitioned_writes": [],
+   "reads": [],
+   "reads_all": false,
+   "used_by": [
+    "document_ingestion_agent"
+   ],
+   "writes": []
+  },
+  "documents.read_table": {
+   "dynamic": false,
+   "module": "documents",
+   "name": "read_table",
+   "owner_ldu": "evidence",
+   "partitioned_writes": [],
+   "reads": [],
+   "reads_all": false,
+   "used_by": [
+    "document_ingestion_agent"
+   ],
+   "writes": []
+  },
+  "documents.record_financial_statement": {
+   "dynamic": false,
+   "module": "documents",
+   "name": "record_financial_statement",
+   "owner_ldu": "evidence",
+   "partitioned_writes": [
+    "info_items"
+   ],
+   "reads": [
+    "financial_statement_versions",
+    "financial_statements",
+    "info_items"
+   ],
+   "reads_all": false,
+   "used_by": [
+    "document_ingestion_agent"
+   ],
+   "writes": [
+    "financial_statement_versions",
+    "financial_statements",
+    "info_items"
+   ]
+  },
+  "documents.record_info_item": {
+   "dynamic": false,
+   "module": "documents",
+   "name": "record_info_item",
+   "owner_ldu": "evidence",
+   "partitioned_writes": [
+    "info_items"
+   ],
+   "reads": [],
+   "reads_all": false,
+   "used_by": [
+    "document_ingestion_agent"
+   ],
+   "writes": [
+    "info_items"
+   ]
+  },
+  "documents.record_info_request": {
+   "dynamic": false,
+   "module": "documents",
+   "name": "record_info_request",
+   "owner_ldu": "evidence",
+   "partitioned_writes": [
+    "info_requests"
+   ],
+   "reads": [
+    "info_requests",
+    "owner"
+   ],
+   "reads_all": false,
+   "used_by": [
+    "document_ingestion_agent",
+    "gap_consolidator_agent"
+   ],
+   "writes": [
+    "info_requests"
+   ]
+  },
+  "documents.record_note": {
+   "dynamic": false,
+   "module": "documents",
+   "name": "record_note",
+   "owner_ldu": "evidence",
+   "partitioned_writes": [
+    "notes"
+   ],
+   "reads": [],
+   "reads_all": false,
+   "used_by": [
+    "document_ingestion_agent"
+   ],
+   "writes": [
+    "notes"
+   ]
+  },
+  "documents.record_statement_from_cells": {
+   "dynamic": false,
+   "module": "documents",
+   "name": "record_statement_from_cells",
+   "owner_ldu": "evidence",
+   "partitioned_writes": [
+    "info_items"
+   ],
+   "reads": [
+    "financial_statement_versions",
+    "financial_statements",
+    "info_items"
+   ],
+   "reads_all": false,
+   "used_by": [
+    "document_ingestion_agent"
+   ],
+   "writes": [
+    "financial_statement_versions",
+    "financial_statements",
+    "info_items"
+   ]
+  },
+  "documents.verify_total": {
+   "dynamic": false,
+   "module": "documents",
+   "name": "verify_total",
+   "owner_ldu": "evidence",
+   "partitioned_writes": [],
+   "reads": [
+    "tieouts"
+   ],
+   "reads_all": false,
+   "used_by": [
+    "document_ingestion_agent"
+   ],
+   "writes": [
+    "tieouts"
+   ]
+  },
+  "entity.companies_house_lookup": {
+   "dynamic": false,
+   "module": "entity",
+   "name": "companies_house_lookup",
+   "owner_ldu": "entity",
+   "partitioned_writes": [],
+   "reads": [],
+   "reads_all": false,
+   "used_by": [
+    "entity_structure_agent"
+   ],
+   "writes": [
+    "registry_record"
+   ]
+  },
+  "entity.compare_with_registry": {
+   "dynamic": false,
+   "module": "entity",
+   "name": "compare_with_registry",
+   "owner_ldu": "entity",
+   "partitioned_writes": [],
+   "reads": [
+    "dealer_name",
+    "parties",
+    "registered_number",
+    "registry_record"
+   ],
+   "reads_all": false,
+   "used_by": [
+    "entity_structure_agent"
+   ],
+   "writes": [
+    "ownership",
+    "parties",
+    "registry_discrepancies"
+   ]
+  },
+  "entity.record_party": {
+   "dynamic": false,
+   "module": "entity",
+   "name": "record_party",
+   "owner_ldu": "entity",
+   "partitioned_writes": [],
+   "reads": [
+    "parties",
+    "possible_duplicates"
+   ],
+   "reads_all": false,
+   "used_by": [
+    "entity_structure_agent"
+   ],
+   "writes": [
+    "parties",
+    "party_seq",
+    "possible_duplicates"
+   ]
+  },
+  "entity.record_verification": {
+   "dynamic": false,
+   "module": "entity",
+   "name": "record_verification",
+   "owner_ldu": "entity",
+   "partitioned_writes": [
+    "verifications"
+   ],
+   "reads": [],
+   "reads_all": false,
+   "used_by": [
+    "entity_structure_agent"
+   ],
+   "writes": [
+    "verifications"
+   ]
+  },
+  "financial.calculate_measures": {
+   "dynamic": false,
+   "module": "financial",
+   "name": "calculate_measures",
+   "owner_ldu": "financial",
+   "partitioned_writes": [],
+   "reads": [
+    "facilities",
+    "financial_statements",
+    "lending_request",
+    "security"
+   ],
+   "reads_all": false,
+   "used_by": [
+    "financial_analysis_agent"
+   ],
+   "writes": [
+    "borrowing_profile",
+    "measures",
+    "measures_basis",
+    "measures_detail"
+   ]
+  },
+  "financial.document_outline": {
+   "dynamic": false,
+   "module": "financial",
+   "name": "document_outline",
+   "owner_ldu": "financial",
+   "partitioned_writes": [],
+   "reads": [],
+   "reads_all": false,
+   "used_by": [
+    "financial_analysis_agent"
+   ],
+   "writes": []
+  },
+  "financial.financial_quality_flags": {
+   "dynamic": false,
+   "module": "financial",
+   "name": "financial_quality_flags",
+   "owner_ldu": "financial",
+   "partitioned_writes": [],
+   "reads": [
+    "financial_statement_versions",
+    "financial_statements"
+   ],
+   "reads_all": false,
+   "used_by": [
+    "financial_analysis_agent"
+   ],
+   "writes": [
+    "financial_quality_flags"
+   ]
+  },
+  "financial.find_in_document": {
+   "dynamic": false,
+   "module": "financial",
+   "name": "find_in_document",
+   "owner_ldu": "financial",
+   "partitioned_writes": [],
+   "reads": [],
+   "reads_all": false,
+   "used_by": [
+    "financial_analysis_agent"
+   ],
+   "writes": []
+  },
+  "financial.list_case_documents": {
+   "dynamic": false,
+   "module": "financial",
+   "name": "list_case_documents",
+   "owner_ldu": "financial",
+   "partitioned_writes": [],
+   "reads": [],
+   "reads_all": false,
+   "used_by": [
+    "financial_analysis_agent"
+   ],
+   "writes": []
+  },
+  "financial.read_table": {
+   "dynamic": false,
+   "module": "financial",
+   "name": "read_table",
+   "owner_ldu": "financial",
+   "partitioned_writes": [],
+   "reads": [],
+   "reads_all": false,
+   "used_by": [
+    "financial_analysis_agent"
+   ],
+   "writes": []
+  },
+  "financial.reconcile_financials": {
+   "dynamic": false,
+   "module": "financial",
+   "name": "reconcile_financials",
+   "owner_ldu": "financial",
+   "partitioned_writes": [],
+   "reads": [],
+   "reads_all": true,
+   "used_by": [
+    "financial_analysis_agent"
+   ],
+   "writes": [
+    "reconciliation"
+   ]
+  },
+  "financial.record_facility": {
+   "dynamic": false,
+   "module": "financial",
+   "name": "record_facility",
+   "owner_ldu": "financial",
+   "partitioned_writes": [],
+   "reads": [
+    "facilities"
+   ],
+   "reads_all": false,
+   "used_by": [
+    "financial_analysis_agent"
+   ],
+   "writes": [
+    "facilities"
+   ]
+  },
+  "financial.record_security": {
+   "dynamic": false,
+   "module": "financial",
+   "name": "record_security",
+   "owner_ldu": "financial",
+   "partitioned_writes": [],
+   "reads": [],
+   "reads_all": false,
+   "used_by": [
+    "financial_analysis_agent"
+   ],
+   "writes": [
+    "security"
+   ]
+  },
+  "intake.find_related_cases": {
+   "dynamic": false,
+   "module": "intake",
+   "name": "find_related_cases",
+   "owner_ldu": "intake",
+   "partitioned_writes": [],
+   "reads": [
+    "case_id",
+    "dealer_name",
+    "registered_number"
+   ],
+   "reads_all": false,
+   "used_by": [
+    "intake_classifier_agent"
+   ],
+   "writes": [
+    "related_cases"
+   ]
+  },
+  "intake.get_requirement_checklist": {
+   "dynamic": false,
+   "module": "intake",
+   "name": "get_requirement_checklist",
+   "owner_ldu": "intake",
+   "partitioned_writes": [],
+   "reads": [
+    "case_types"
+   ],
+   "reads_all": false,
+   "used_by": [
+    "intake_classifier_agent"
+   ],
+   "writes": [
+    "checklist"
+   ]
+  },
+  "intake.register_case": {
+   "dynamic": false,
+   "module": "intake",
+   "name": "register_case",
+   "owner_ldu": "intake",
+   "partitioned_writes": [],
+   "reads": [
+    "case_id"
+   ],
+   "reads_all": false,
+   "used_by": [
+    "intake_classifier_agent"
+   ],
+   "writes": [
+    "case_id",
+    "case_types",
+    "dealer_name",
+    "owner",
+    "received_at",
+    "registered_number",
+    "source"
+   ]
+  },
+  "narrative.review_drafts": {
+   "dynamic": false,
+   "module": "narrative",
+   "name": "review_drafts",
+   "owner_ldu": "narrative",
+   "partitioned_writes": [],
+   "reads": [
+    "measures",
+    "sections"
+   ],
+   "reads_all": true,
+   "used_by": [
+    "nd_critic_agent"
+   ],
+   "writes": [
+    "critic_findings"
+   ]
+  },
+  "narrative.save_template_section": {
+   "dynamic": false,
+   "module": "narrative",
+   "name": "save_template_section",
+   "owner_ldu": "narrative",
+   "partitioned_writes": [
+    "sections"
+   ],
+   "reads": [
+    "case_id",
+    "sections"
+   ],
+   "reads_all": false,
+   "used_by": [
+    "nd_business_background_agent",
+    "nd_conduct_performance_agent",
+    "nd_management_assessment_agent",
+    "nd_security_esg_agent"
+   ],
+   "writes": [
+    "sections"
+   ]
+  },
+  "post_approval.check_case_closure": {
+   "dynamic": false,
+   "module": "post_approval",
+   "name": "check_case_closure",
+   "owner_ldu": "post-approval",
+   "partitioned_writes": [],
+   "reads": [
+    "approved_terms",
+    "conditions_status",
+    "handoffs"
+   ],
+   "reads_all": false,
+   "used_by": [
+    "post_approval_agent"
+   ],
+   "writes": []
+  },
+  "post_approval.initiate_handoffs": {
+   "dynamic": false,
+   "module": "post_approval",
+   "name": "initiate_handoffs",
+   "owner_ldu": "post-approval",
+   "partitioned_writes": [],
+   "reads": [
+    "conditions",
+    "conditions_status",
+    "credit_outcome",
+    "handoffs",
+    "lending_request"
+   ],
+   "reads_all": false,
+   "used_by": [
+    "post_approval_agent"
+   ],
+   "writes": [
+    "approved_terms",
+    "conditions_status",
+    "handoffs"
+   ]
+  },
+  "post_approval.next_review_date": {
+   "dynamic": false,
+   "module": "post_approval",
+   "name": "next_review_date",
+   "owner_ldu": "post-approval",
+   "partitioned_writes": [],
+   "reads": [],
+   "reads_all": false,
+   "used_by": [
+    "post_approval_agent"
+   ],
+   "writes": [
+    "next_review"
+   ]
+  }
+ },
+ "workflows": {
+  "due_diligence": {
+   "edges": [
+    [
+     "__START__",
+     "dd_sanctions_agent",
+     null
+    ],
+    [
+     "__START__",
+     "dd_identity_agent",
+     null
+    ],
+    [
+     "__START__",
+     "dd_adverse_media_agent",
+     null
+    ],
+    [
+     "dd_sanctions_agent",
+     "dd_join",
+     null
+    ],
+    [
+     "dd_identity_agent",
+     "dd_join",
+     null
+    ],
+    [
+     "dd_adverse_media_agent",
+     "dd_join",
+     null
+    ],
+    [
+     "dd_join",
+     "merge_due_diligence",
+     null
+    ],
+    [
+     "merge_due_diligence",
+     "dd_summary_agent",
+     null
+    ]
+   ],
+   "nodes": {
+    "__START__": "start",
+    "dd_adverse_media_agent": "agent",
+    "dd_identity_agent": "agent",
+    "dd_join": "join",
+    "dd_sanctions_agent": "agent",
+    "dd_summary_agent": "agent",
+    "merge_due_diligence": "function"
+   }
+  },
+  "narrative_drafting": {
+   "edges": [
+    [
+     "__START__",
+     "nd_business_background_agent",
+     null
+    ],
+    [
+     "__START__",
+     "nd_management_assessment_agent",
+     null
+    ],
+    [
+     "__START__",
+     "nd_conduct_performance_agent",
+     null
+    ],
+    [
+     "__START__",
+     "nd_security_esg_agent",
+     null
+    ],
+    [
+     "nd_business_background_agent",
+     "drafts_join",
+     null
+    ],
+    [
+     "nd_management_assessment_agent",
+     "drafts_join",
+     null
+    ],
+    [
+     "nd_conduct_performance_agent",
+     "drafts_join",
+     null
+    ],
+    [
+     "nd_security_esg_agent",
+     "drafts_join",
+     null
+    ],
+    [
+     "drafts_join",
+     "merge_drafts",
+     null
+    ],
+    [
+     "merge_drafts",
+     "nd_critic_agent",
+     null
+    ]
+   ],
+   "nodes": {
+    "__START__": "start",
+    "drafts_join": "join",
+    "merge_drafts": "function",
+    "nd_business_background_agent": "agent",
+    "nd_conduct_performance_agent": "agent",
+    "nd_critic_agent": "agent",
+    "nd_management_assessment_agent": "agent",
+    "nd_security_esg_agent": "agent"
+   }
+  },
+  "post_approval": {
+   "edges": [
+    [
+     "__START__",
+     "post_approval_agent",
+     null
+    ]
+   ],
+   "nodes": {
+    "__START__": "start",
+    "post_approval_agent": "agent"
+   }
+  },
+  "preparation": {
+   "edges": [
+    [
+     "__START__",
+     "capture_request",
+     null
+    ],
+    [
+     "capture_request",
+     "intake_classifier_agent",
+     null
+    ],
+    [
+     "intake_classifier_agent",
+     "entity_structure_agent",
+     null
+    ],
+    [
+     "intake_classifier_agent",
+     "document_ingestion_agent",
+     null
+    ],
+    [
+     "entity_structure_agent",
+     "due_diligence",
+     null
+    ],
+    [
+     "due_diligence",
+     "evidence_join",
+     null
+    ],
+    [
+     "document_ingestion_agent",
+     "bureau_external_agent",
+     null
+    ],
+    [
+     "bureau_external_agent",
+     "evidence_join",
+     null
+    ],
+    [
+     "evidence_join",
+     "merge_evidence",
+     null
+    ],
+    [
+     "merge_evidence",
+     "gap_consolidator_agent",
+     null
+    ],
+    [
+     "gap_consolidator_agent",
+     "pack_request_agent",
+     null
+    ],
+    [
+     "pack_request_agent",
+     "financial_analysis_agent",
+     null
+    ],
+    [
+     "financial_analysis_agent",
+     "narrative_drafting",
+     null
+    ],
+    [
+     "narrative_drafting",
+     "pack_validation_agent",
+     null
+    ],
+    [
+     "pack_validation_agent",
+     "await_humans",
+     null
+    ]
+   ],
+   "nodes": {
+    "__START__": "start",
+    "await_humans": "function",
+    "bureau_external_agent": "agent",
+    "capture_request": "function",
+    "document_ingestion_agent": "agent",
+    "due_diligence": "workflow",
+    "entity_structure_agent": "agent",
+    "evidence_join": "join",
+    "financial_analysis_agent": "agent",
+    "gap_consolidator_agent": "agent",
+    "intake_classifier_agent": "agent",
+    "merge_evidence": "function",
+    "narrative_drafting": "workflow",
+    "pack_request_agent": "agent",
+    "pack_validation_agent": "agent"
+   }
+  },
+  "submission": {
+   "edges": [
+    [
+     "__START__",
+     "submission_gate",
+     null
+    ],
+    [
+     "submission_gate",
+     "pack_transmit_agent",
+     "pass"
+    ],
+    [
+     "submission_gate",
+     "report_blocked",
+     "blocked"
+    ]
+   ],
+   "nodes": {
+    "__START__": "start",
+    "pack_transmit_agent": "agent",
+    "report_blocked": "function",
+    "submission_gate": "function"
+   }
+  }
+ }
+}

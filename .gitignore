@@ -42,3 +42,6 @@ cpa_app/workbench/frontend/dist/
 *.log
 .DS_Store
 Thumbs.db
+
+# generated architecture view (python -m cpa_agents.ldu.archmap --html)
+architecture_view*.html

@@ -21,6 +21,7 @@ from ..store import get_store
 from ..store.core import CASE_CHANNEL, STEP_CHANNEL, notify
 from ..store.schema import ACTIVE_RUN_STATES, audit_events, runs
 from .dispatch import Observer, StepFailed, current_run
+from .manifest import current_agent_name
 
 log = logging.getLogger(__name__)
 APP, USER = "cpa", "workbench"
@@ -137,7 +138,7 @@ class RunStore:
             q = q.where(audit_events.c.at >= since)
         q = q.order_by(audit_events.c.id.desc()).limit(limit)
         with self.engine.connect() as c:
-            return list(reversed(c.execute(q).scalars().all()))
+            return [current_agent_name(a) for a in reversed(c.execute(q).scalars().all())]
 
 
 def legacy_status(sid: str) -> dict:
@@ -145,7 +146,7 @@ def legacy_status(sid: str) -> dict:
     events = get_store().events(sid)
     rs = [e for e in events if e["action"] in ("run_started", "run_finished", "run_failed")]
     last = rs[-1] if rs else None
-    agents = [e["actor"] for e in events if e["action"] == "agent_complete"]
+    agents = [current_agent_name(e["actor"]) for e in events if e["action"] == "agent_complete"]
     state = ("not started" if not last else "interrupted" if last["action"] == "run_started"
              else "failed" if last["action"] == "run_failed" else "finished")
     return {"state": state, "workflow": (last or {}).get("detail", {}).get("workflow"),
@@ -171,7 +172,7 @@ def run_status(rs: RunStore, sid: str, live_ldus=None) -> dict:
             down = [u for u in need if live is not None and u not in live]
             state, waiting_on = ("waiting", down[0]) if down else ("running", None)
     return {"state": state, "workflow": row["workflow"], "run_id": row["run_id"],
-            "error": row["error"] if state == "failed" else None, "failed_step": row["failed_step"],
+            "error": row["error"] if state == "failed" else None, "failed_step": row["failed_step"] and current_agent_name(row["failed_step"]),
             "waiting_on": waiting_on, "agents_completed": rs.agents_completed(sid, row["started_at"]),
             "events": rs.event_count(sid)}
 

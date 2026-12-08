@@ -31,7 +31,7 @@ at once.
 | Database | `cpa-postgres` container (or SQLite) | its own Postgres inside the stack |
 | Uploaded files | `cpa_agents/.adk/uploads/` | the stack's S3 object store |
 | OCR of scanned files | only if you install Tesseract (section 9) | included in the image |
-| Use it for | day-to-day development and demos | checking the deployable units, scaling, failure handling |
+| Use it for | day-to-day development and demos | checking the LDUs, scaling, failure handling |
 
 You need **Python 3.11+**, **Node.js 18+** and **Docker Desktop**. The Docker stack alone needs
 only Docker Desktop, but you still want the Python setup to run tests and manage users locally.
@@ -171,8 +171,8 @@ docker compose ps              # all healthy?
 Open **http://127.0.0.1:8001**.
 
 ```powershell
-docker compose logs -f financial-agent                 # follow one unit's log
-docker compose up -d --scale narrative-agent=2         # run two replicas of a unit
+docker compose logs -f financial                 # follow one unit's log
+docker compose up -d --scale narrative=2         # run two replicas of a unit
 docker compose stop                                    # stop, keep everything
 docker compose down                                    # remove the containers, keep data
 docker compose down -v                                 # remove containers AND the stack's database and files
@@ -235,6 +235,9 @@ Activate the venv first (`..\venv\Scripts\Activate.ps1`) or prefix each command 
 | `python -m google.adk.cli web . --port 8765` | ADK's developer UI for the preparation workflow: http://127.0.0.1:8765/dev-ui/ |
 | `python -m cpa_agents.ldu list` | The LDU manifest |
 | `python -m cpa_agents.ldu run <ldu> --port <port>` | One LDU as its own process (distributed mode without Docker; needs Postgres and `CPA_LDU_MODE=distributed`) |
+| `python -m cpa_agents.ldu.archmap --write` / `--check` | Regenerate (or check) the as-is architecture map, `cpa_agents/ldu/architecture_map.json` |
+| `python -m cpa_agents.ldu.archmap --html [path]` | The architecture as one offline HTML page (capabilities, LDUs, agents, tools, workflows); default `architecture_view.html` |
+| `python -m cpa_agents.ldu.impact [proposal.yaml \| --since <ref>] [--json] [--html <path>]` | What a proposed agent, LDU or tool would overlap with, break, reuse or touch; with no file, what the working tree changed against the map (or, with `--since main`, against the map at that git ref). `--html` also writes the architecture view with the result drawn on top. Exit code 1 on conflicts (`--help` shows the proposal format) |
 
 **UI development with hot reload:** keep the workbench running on port 8000, then
 `cd workbench/frontend; npm run dev` and open http://127.0.0.1:5173 (Vite forwards `/api` to
@@ -252,9 +255,9 @@ LiteLLM with that provider's key (`MISTRAL_API_KEY`).
 **Per-LDU model, concurrency and retry.** Set them in `cpa_agents/ldu/manifest.yaml`, or override
 one LDU with environment variables named after it (upper case, `-` becomes `_`):
 ```
-CPA_LDU_NARRATIVE_AGENT_MODEL=mistral/mistral-large-latest   # only the narrative drafters and critic
-CPA_LDU_NARRATIVE_AGENT_CONCURRENCY=2                        # at most 2 model calls in flight per replica
-CPA_LDU_DUE_DILIGENCE_AGENT_MAX_ATTEMPTS=6                   # tries per model call
+CPA_LDU_NARRATIVE_MODEL=mistral/mistral-large-latest   # only the narrative drafters and critic
+CPA_LDU_NARRATIVE_CONCURRENCY=2                        # at most 2 model calls in flight per replica
+CPA_LDU_DUE_DILIGENCE_MAX_ATTEMPTS=6                   # tries per model call
 ```
 An LDU without a model uses `CPA_MODEL`. Rate-limit (429), timeout and server (5xx) errors are
 retried with exponential backoff and jitter (`CPA_MODEL_RETRY_BASE_DELAY`, default 1 s, capped
@@ -295,28 +298,28 @@ and the next run starts from the saved session.
 
 ```
 preparation run
-  capture_request -> intake_classifier
-    -> [ entity_structure -> due_diligence ]            due_diligence = sanctions || identity || adverse_media
-    || [ document_ingestion -> bureau_external ]                          -> merge -> dd_summary
-    -> evidence_join -> merge -> gap_consolidator -> pack_request -> financial_analysis
+  capture_request -> intake_classifier_agent
+    -> [ entity_structure_agent -> due_diligence ]            due_diligence = sanctions || identity || adverse_media
+    || [ document_ingestion_agent -> bureau_external_agent ]                          -> merge -> dd_summary_agent
+    -> evidence_join -> merge -> gap_consolidator_agent -> pack_request_agent -> financial_analysis_agent
     -> narrative_drafting                               = background || management || conduct || security_esg
-    -> pack_validation (DT-2 gate) -> STOP for humans                     -> merge -> critic
-submission run      submission_gate --pass--> pack_transmit   --blocked--> report_blocked
-post-approval run   post_approval (handoffs, conditions, closure, next review)
+    -> pack_validation_agent (DT-2 gate) -> STOP for humans                     -> merge -> critic
+submission run      submission_gate --pass--> pack_transmit_agent   --blocked--> report_blocked
+post-approval run   post_approval_agent (handoffs, conditions, closure, next review)
 ```
 
 | Arch 3.2 agent | Skill (`cpa_agents/skills/`) | Agents |
 |---|---|---|
-| Credit Pack Orchestrator | `cpa-orchestrator` | workflow + `gap_consolidator` |
-| Intake & Request Classifier | `cpa-intake-classifier` | `intake_classifier` |
-| Entity & Structure | `cpa-entity-structure` | `entity_structure` |
-| Document Ingestion & Extraction | `cpa-document-ingestion` | `document_ingestion` |
-| Bureau & External Data | `cpa-bureau-external-data` | `bureau_external` |
-| Due Diligence & Screening | `cpa-due-diligence-screening` | `dd_sanctions`, `dd_identity`, `dd_adverse_media`, `dd_summary` |
-| Financial Analysis | `cpa-financial-analysis` | `financial_analysis` |
-| Narrative Drafting | `cpa-narrative-drafting` | `nd_business_background`, `nd_management_assessment`, `nd_conduct_performance`, `nd_security_esg`, `nd_critic` |
-| Pack Assembly & Validation | `cpa-pack-assembly` | `pack_request`, `pack_validation`, `pack_transmit` |
-| Post-Approval Coordination | `cpa-post-approval` | `post_approval` |
+| Credit Pack Orchestrator | `cpa-orchestrator` | workflow + `gap_consolidator_agent` |
+| Intake & Request Classifier | `cpa-intake-classifier` | `intake_classifier_agent` |
+| Entity & Structure | `cpa-entity-structure` | `entity_structure_agent` |
+| Document Ingestion & Extraction | `cpa-document-ingestion` | `document_ingestion_agent` |
+| Bureau & External Data | `cpa-bureau-external-data` | `bureau_external_agent` |
+| Due Diligence & Screening | `cpa-due-diligence-screening` | `dd_sanctions_agent`, `dd_identity_agent`, `dd_adverse_media_agent`, `dd_summary_agent` |
+| Financial Analysis | `cpa-financial-analysis` | `financial_analysis_agent` |
+| Narrative Drafting | `cpa-narrative-drafting` | `nd_business_background_agent`, `nd_management_assessment_agent`, `nd_conduct_performance_agent`, `nd_security_esg_agent`, `nd_critic_agent` |
+| Pack Assembly & Validation | `cpa-pack-assembly` | `pack_request_agent`, `pack_validation_agent`, `pack_transmit_agent` |
+| Post-Approval Coordination | `cpa-post-approval` | `post_approval_agent` |
 
 There is no credit-decision, pricing or sanctions-clearing agent. No agent has a tool that
 records a human decision.
@@ -354,24 +357,83 @@ worker (hosting one or more agents), an `api` service, a non-LLM `worker`, or th
 `cpa_agents/ldu/manifest.yaml` lists all of them, and every process refuses to start if an agent
 is in no LDU, in two, or named but not built.
 
-| LDU | Kind | Agents / code | AST unit |
+| LDU | Kind | Agents / code | Capabilities |
 |---|---|---|---|
 | `workbench-ui` | static | `workbench/frontend/dist` | |
 | `workbench-api` | api | `workbench/` (sign-in, cases, every human gate) | human gates |
 | `case-orchestrator` | worker | the workflow graph and its merge and gate steps | |
-| `intake-agent` | agent | `intake_classifier` | DU-01 |
-| `entity-agent` | agent | `entity_structure` | DU-03 |
-| `evidence-agent` | agent | `document_ingestion`, `gap_consolidator` | DU-02 |
-| `document-extraction` | api | structured extraction (pages, tables, iXBRL, OCR) of uploaded files | DU-02 |
-| `master-data-agent` | agent | `bureau_external` | DU-11 |
-| `due-diligence-agent` | agent | `dd_sanctions`, `dd_identity`, `dd_adverse_media`, `dd_summary` | DU-04 |
-| `external-adapters` | api | registry, sanctions, adverse-media and credit-reference lookups | DU-03/04/11 |
-| `financial-agent` | agent | `financial_analysis` | DU-05 |
-| `narrative-agent` | agent | `nd_*` drafters and `nd_critic` | DU-06 |
-| `pack-agent` | agent | `pack_request`, `pack_validation`, `pack_transmit` | DU-07/08 |
-| `post-approval-agent` | agent | `post_approval` | DU-09 |
+| `intake` | agent | `intake_classifier_agent` | CAP-01 |
+| `entity` | agent | `entity_structure_agent` | CAP-03 |
+| `evidence` | agent | `document_ingestion_agent`, `gap_consolidator_agent` | CAP-02 |
+| `document-extraction` | api | structured extraction (pages, tables, iXBRL, OCR) of uploaded files | CAP-02 |
+| `master-data` | agent | `bureau_external_agent` | CAP-11 |
+| `due-diligence` | agent | `dd_sanctions_agent`, `dd_identity_agent`, `dd_adverse_media_agent`, `dd_summary_agent` | CAP-04 |
+| `external-adapters` | api | registry, sanctions, adverse-media and credit-reference lookups | CAP-03/04/11 |
+| `financial` | agent | `financial_analysis_agent` | CAP-05 |
+| `narrative` | agent | `nd_*_agent` drafters and `nd_critic_agent` | CAP-06 |
+| `pack` | agent | `pack_request_agent`, `pack_validation_agent`, `pack_transmit_agent` | CAP-07/08 |
+| `post-approval` | agent | `post_approval_agent` | CAP-09 |
 
-`review-scheduler` (DU-10) and `telemetry` (DU-12) are planned and not built.
+`review-scheduler` (CAP-10) and `telemetry` (CAP-12) are planned and not built.
+
+**Naming.** The three levels never share a name pattern, and the manifest refuses to load otherwise:
+
+| Level | What it is | Pattern | Example |
+|---|---|---|---|
+| Capability | what the business needs done (`AST.md`); never deployed itself | `CAP-nn` | `CAP-02` |
+| LDU | a process you deploy and scale | kebab-case domain, never containing `agent` | `evidence` |
+| Agent | one LLM agent running inside an agent LDU | snake_case ending in `_agent` | `document_ingestion_agent` |
+
+Tool groups (`BY_SPECIALIST` keys) and skill `## Sub-agent:` sections are separate names and do
+not follow the agent pattern. Cases run before this naming keep the old agent names in their audit
+trail (it is hash-chained, so never rewritten); run status shows them under the current names.
+Per-LDU overrides use the LDU name: `CPA_LDU_NARRATIVE_MODEL`, not `CPA_LDU_NARRATIVE_AGENT_MODEL`;
+every process refuses to start with an override that names no LDU, and says which name to use.
+
+Each agent LDU also lists the tool modules it owns (`tool_modules`) and any read-only tools that
+agents in other LDUs may use (`shared_tools`). Every `capabilities` entry must be a capability defined
+in `AST.md`, and every capability in `AST.md` must be served by at least one LDU
+(`tests/test_capabilities.py`).
+
+**Architecture map and impact report.** `cpa_agents/ldu/architecture_map.json` records the system
+as it stands, generated from the code: capabilities, LDUs, agents (tools, readable state keys,
+parallel or not), each workflow's nodes and edges, every tool's owner and the state keys it reads
+and writes, who writes and reads each state key (gate included), human actions and roles, policy
+parameters and workbench endpoints. Never edit it by hand. A test fails when it is stale, so any
+change to agents, tools, the graph, the manifest, the gate, permissions, policy or endpoints must
+run `python -m cpa_agents.ldu.archmap --write` and commit the new map with the code.
+
+**Architecture view.** To see the architecture as a picture at any time, run
+`python -m cpa_agents.ldu.archmap --html` (or `--html <path>`) from `cpa_app/`. It writes
+`architecture_view.html`, one file that opens in any browser without a network or server:
+capabilities, the LDUs that serve them and the agents each LDU hosts as linked columns (click one to
+highlight what it connects to); a detail pane for every agent, LDU, tool and state key (skill, tool
+group, tools, reads and writes, workflows); and every workflow drawn as a graph. It is built from the
+code as it stands, so regenerate it whenever you want a fresh view. The file is not committed.
+
+Before adding or changing an agent, LDU or tool, describe it in a small proposal file and run
+`python -m cpa_agents.ldu.impact proposal.yaml`. It lists conflicts (name clashes, names that break the naming rules,
+unknown capabilities, an agent in two LDUs, a tool with no owner, or a state key written without partitioning by
+two agents that can run at the same time), overlaps (shared state keys, shared capabilities), reuse
+suggestions and every file and architecture-doc section to change. **Reuse** names what already exists for
+each new LDU, agent or tool: an LDU already serving the same capability, tools that already write the same
+state keys, an agent that writes mostly the same keys, and the skills already used for the capability.
+Either reuse one, or give a `reason:` on the proposal entry for building new; a new item with candidates and
+no reason is listed under warnings. Reuse and warnings never change the exit code.
+
+To see a proposal on the picture, add `--html <path>`:
+`python -m cpa_agents.ldu.impact proposal.yaml --html proposal_view.html`. The page is the
+architecture view with new items in green, changed items in amber, removed items struck through and
+everything named in a conflict in red, and the report at the top. With no proposal file it shows
+the working tree's changes against the checked-in map.
+
+**What changed on a branch.** `python -m cpa_agents.ldu.impact --since main` compares the
+architecture in the working tree with the map as committed at a git ref (any branch, tag or commit),
+so it still lists added, removed and changed agents, LDUs, tools and capabilities after the map has
+been regenerated. Add `--html <path>` to see those changes on the picture. It exits 2 if the ref, or
+the map at that ref, does not exist. None of these checks run on their own: no hook or CI step calls
+them, and nothing blocks a commit; run them when you want to look. In Claude Code, the `add-agent-or-ldu` skill does this
+and turns the result into an OpenSpec change.
 
 **How a run works.** The case-orchestrator runs the workflow graph. Each agent node is a step sent
 to the agent's LDU over a queue. A worker for that LDU runs the agent in an isolated step session

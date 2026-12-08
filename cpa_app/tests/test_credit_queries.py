@@ -53,7 +53,7 @@ def test_agent_tool_lists_queries_read_only(store):
     store.resolve_credit_query(q1, "done", "Jane Smith", pack_changed=False)
     r = t.list_credit_queries(fake_ctx(state={"case_id": CASE}))
     assert [q["text"] for q in r["open"]] == ["q2"] and [q["text"] for q in r["resolved"]] == ["q1"]
-    assert t.list_credit_queries in a.agents["pack_transmit"].tools
+    assert t.list_credit_queries in a.agents["pack_transmit_agent"].tools
 
 
 def test_resolved_query_cannot_be_resolved_again(store):

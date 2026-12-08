@@ -15,11 +15,39 @@ import random
 from dataclasses import dataclass, field
 from typing import ClassVar
 
-from .manifest import Ldu
+from .manifest import LEGACY_LDU_NAMES, Ldu, Manifest, ManifestError
+
+OVERRIDE_KEYS = ("MODEL", "CONCURRENCY", "MAX_ATTEMPTS")
+
+
+def _encode(ldu: str) -> str:
+    return ldu.upper().replace("-", "_")
+
+
+def check_overrides(manifest: Manifest, environ=None) -> None:
+    """Startup check: every CPA_LDU_<NAME>_MODEL / _CONCURRENCY / _MAX_ATTEMPTS names a manifest LDU.
+    An override under an unknown (e.g. pre-rename) name would otherwise be ignored without notice."""
+    env = os.environ if environ is None else environ
+    known = {_encode(n) for n in manifest.ldus}
+    legacy = {_encode(old): _encode(new) for old, new in LEGACY_LDU_NAMES.items()}
+    problems = []
+    for var in sorted(env):
+        if not var.startswith("CPA_LDU_"):
+            continue
+        key = next((k for k in OVERRIDE_KEYS if var.endswith(f"_{k}")), None)
+        if key is None:
+            continue
+        name = var[len("CPA_LDU_"):-len(key) - 1]
+        if name in known:
+            continue
+        hint = f": use CPA_LDU_{legacy[name]}_{key}" if name in legacy else ""
+        problems.append(f"{var} names no LDU in the manifest{hint}")
+    if problems:
+        raise ManifestError("; ".join(problems))
 
 
 def _env(ldu: str, key: str) -> str | None:
-    return os.getenv(f"CPA_LDU_{ldu.upper().replace('-', '_')}_{key}") or None
+    return os.getenv(f"CPA_LDU_{_encode(ldu)}_{key}") or None
 
 
 @dataclass

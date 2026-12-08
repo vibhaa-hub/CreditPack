@@ -107,17 +107,17 @@ def test_agents_run_on_their_ldus(store):
     by_ldu = {}
     for ldu, agent in seen:
         by_ldu.setdefault(ldu, set()).add(agent)
-    assert by_ldu["due-diligence-agent"] == {"dd_sanctions", "dd_identity", "dd_adverse_media", "dd_summary"}
-    assert by_ldu["narrative-agent"] == {"nd_business_background", "nd_management_assessment",
-                                         "nd_conduct_performance", "nd_security_esg", "nd_critic"}
-    assert by_ldu["evidence-agent"] == {"document_ingestion", "gap_consolidator"}
+    assert by_ldu["due-diligence"] == {"dd_sanctions_agent", "dd_identity_agent", "dd_adverse_media_agent", "dd_summary_agent"}
+    assert by_ldu["narrative"] == {"nd_business_background_agent", "nd_management_assessment_agent",
+                                         "nd_conduct_performance_agent", "nd_security_esg_agent", "nd_critic_agent"}
+    assert by_ldu["evidence"] == {"document_ingestion_agent", "gap_consolidator_agent"}
     assert len(seen) == 17 and len(set(seen)) == 17           # every preparation agent once (no transmit)
 
 
 def test_failed_step_fails_the_run_and_names_the_step(store):
     async def go():
         async with InProcessLdus(llm=factory(SCRIPTS)) as ldus:
-            fin = next(w for w in ldus.workers if w.ldu.name == "financial-agent")
+            fin = next(w for w in ldus.workers if w.ldu.name == "financial")
 
             async def explode(job):
                 raise RuntimeError("model unavailable")
@@ -130,5 +130,5 @@ def test_failed_step_fails_the_run_and_names_the_step(store):
     err = ei.value
     while err is not None and not isinstance(err, StepFailed):
         err = err.__cause__ or err.__context__ or (err.exceptions[0] if hasattr(err, "exceptions") else None)
-    assert isinstance(err, StepFailed) and err.agent == "financial_analysis"
+    assert isinstance(err, StepFailed) and err.agent == "financial_analysis_agent"
     assert "model unavailable" in str(err)

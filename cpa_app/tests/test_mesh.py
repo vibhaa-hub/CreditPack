@@ -19,11 +19,11 @@ CHK = lambda party, check, ev: ("record_check_result", {"party_id": party, "chec
 SEC = lambda s, text: ("save_template_section", {"section": s, "text": text, "evidence_refs": ["FY2025 accounts"]})
 
 SCRIPTS = {
-    "intake_classifier": [("register_case", {"dealer_name": "Acme Motors Ltd", "registered_number": "01234567",
+    "intake_classifier_agent": [("register_case", {"dealer_name": "Acme Motors Ltd", "registered_number": "01234567",
                                              "case_types": ["increased borrowing request"], "source": "OEM partner",
                                              "owner": "Jane Smith"}),
                           ("get_requirement_checklist", {})],
-    "entity_structure": [("record_party", {"name": "A. Director", "role": "director", "source": "application form",
+    "entity_structure_agent": [("record_party", {"name": "A. Director", "role": "director", "source": "application form",
                                            "dob": "1975-06"}),
                          ("record_party", {"name": "A. Director", "role": "shareholder", "ownership_pct": 100,
                                            "source": "application form", "party_id": "P-1"}),
@@ -31,7 +31,7 @@ SCRIPTS = {
                          ("compare_with_registry", {}),
                          ("record_verification", {"party_id": "P-0", "outcome": "verified",
                                                   "evidence_ref": "CH record"})],
-    "document_ingestion": [("record_info_item", {"info_class": c, "value": v, "source": "application form",
+    "document_ingestion_agent": [("record_info_item", {"info_class": c, "value": v, "source": "application form",
                                                  "provider": "dealer", "as_at_date": "2026-11-03"})
                            for c, v in (("consent", "consent to searches"), ("data_protection", "DP notice signed"),
                                         ("entity", "Acme Motors Ltd"), ("director", "A. Director"),
@@ -40,26 +40,26 @@ SCRIPTS = {
                                                              "source": "FY2025 accounts", "total_borrowings": 4_500_000,
                                                              "net_worth": 3_000_000, "turnover": 15_000_000,
                                                              "net_profit": 450_000})],
-    "bureau_external": [("credit_reference_lookup", {})],
-    "dd_sanctions": [CHK(p, "sanctions", "screen-1") for p in ("P-0", "P-1")],
-    "dd_identity": [CHK(p, c, "id-1") for p in ("P-0", "P-1") for c in ("kyc", "aml")]
+    "bureau_external_agent": [("credit_reference_lookup", {})],
+    "dd_sanctions_agent": [CHK(p, "sanctions", "screen-1") for p in ("P-0", "P-1")],
+    "dd_identity_agent": [CHK(p, c, "id-1") for p in ("P-0", "P-1") for c in ("kyc", "aml")]
                    + [CHK("P-1", "idv", "id-2")],
-    "dd_adverse_media": [CHK(p, "adverse_media", "media-1") for p in ("P-0", "P-1")],
-    "dd_summary": [("check_register", {})],
-    "gap_consolidator": [("list_info_gaps", {})],
-    "pack_request": [("record_lending_request", {"facility_type": "wholesale", "amount": 5_500_000,
+    "dd_adverse_media_agent": [CHK(p, "adverse_media", "media-1") for p in ("P-0", "P-1")],
+    "dd_summary_agent": [("check_register", {})],
+    "gap_consolidator_agent": [("list_info_gaps", {})],
+    "pack_request_agent": [("record_lending_request", {"facility_type": "wholesale", "amount": 5_500_000,
                                                  "purpose": "stock funding", "current_limit": 4_500_000}),
                      ("request_pricing_authorisation", {})],
-    "financial_analysis": [("record_facility", {"lending_line": "wholesale", "drawn": 3_600_000, "limit": 4_500_000,
+    "financial_analysis_agent": [("record_facility", {"lending_line": "wholesale", "drawn": 3_600_000, "limit": 4_500_000,
                                                 "as_at_date": "2026-11-01", "source": "facility system"}),
                            ("calculate_measures", {})],
-    "nd_business_background": [SEC("business_background", "Acme Motors Ltd is a franchise dealer.")],
-    "nd_management_assessment": [SEC("management_assessment", "A. Director runs the business.")],
-    "nd_conduct_performance": [SEC("conduct_performance", "Gearing is 1.50x and utilisation 80.00%.")],
-    "nd_security_esg": [SEC("security_review", "A debenture is held.")],
-    "nd_critic": [("review_drafts", {})],
-    "pack_validation": [("run_completeness_gate", {})],
-    "pack_transmit": [("run_completeness_gate", {}), ("transmit_pack", {})],
+    "nd_business_background_agent": [SEC("business_background", "Acme Motors Ltd is a franchise dealer.")],
+    "nd_management_assessment_agent": [SEC("management_assessment", "A. Director runs the business.")],
+    "nd_conduct_performance_agent": [SEC("conduct_performance", "Gearing is 1.50x and utilisation 80.00%.")],
+    "nd_security_esg_agent": [SEC("security_review", "A debenture is held.")],
+    "nd_critic_agent": [("review_drafts", {})],
+    "pack_validation_agent": [("run_completeness_gate", {})],
+    "pack_transmit_agent": [("run_completeness_gate", {}), ("transmit_pack", {})],
 }
 
 
@@ -80,12 +80,12 @@ def mesh(store):
 def test_graph_structure(mesh):
     wf, _ = mesh
     names = {n.name for n in wf["preparation"].graph.nodes}
-    assert {"capture_request", "intake_classifier", "entity_structure", "document_ingestion", "due_diligence",
-            "bureau_external", "evidence_join", "merge_evidence", "gap_consolidator", "pack_request",
-            "financial_analysis", "narrative_drafting", "pack_validation", "await_humans"} <= names
-    assert {n.name for n in wf["due_diligence"].graph.nodes} >= {"dd_sanctions", "dd_identity", "dd_adverse_media",
-                                                                 "dd_join", "merge_due_diligence", "dd_summary"}
-    assert {n.name for n in wf["narrative_drafting"].graph.nodes} >= {"nd_business_background", "nd_critic", "merge_drafts"}
+    assert {"capture_request", "intake_classifier_agent", "entity_structure_agent", "document_ingestion_agent", "due_diligence",
+            "bureau_external_agent", "evidence_join", "merge_evidence", "gap_consolidator_agent", "pack_request_agent",
+            "financial_analysis_agent", "narrative_drafting", "pack_validation_agent", "await_humans"} <= names
+    assert {n.name for n in wf["due_diligence"].graph.nodes} >= {"dd_sanctions_agent", "dd_identity_agent", "dd_adverse_media_agent",
+                                                                 "dd_join", "merge_due_diligence", "dd_summary_agent"}
+    assert {n.name for n in wf["narrative_drafting"].graph.nodes} >= {"nd_business_background_agent", "nd_critic_agent", "merge_drafts"}
 
 
 def test_no_agent_can_record_a_human_decision(mesh):
@@ -101,12 +101,12 @@ def test_instruction_scopes_context(mesh, store):
     from cpa_agents.mesh.instructions import context_for
     a = wf["agents"]
     state = {"case_id": "C", "parties": [{"name": "A. Director"}], "financial_statements": [{"p": 1}],
-             "checks@dd_identity": [{"check": "kyc"}]}
-    fin = context_for(state, a["financial_analysis"].instruction.reads)
+             "checks@dd_identity_agent": [{"check": "kyc"}]}
+    fin = context_for(state, a["financial_analysis_agent"].instruction.reads)
     assert "parties" not in fin and fin["financial_statements"] == [{"p": 1}]       # no personal data
-    dd = context_for(state, a["dd_summary"].instruction.reads)
+    dd = context_for(state, a["dd_summary_agent"].instruction.reads)
     assert dd["checks"] == [{"check": "kyc"}] and "financial_statements" not in dd   # partitions folded in
-    text = a["dd_sanctions"].instruction(type("C", (), {"state": state})())
+    text = a["dd_sanctions_agent"].instruction(type("C", (), {"state": state})())
     assert "## Your part: sanctions" in text and "## Sub-agent: identity" not in text and "Runtime rules" in text
 
 
@@ -128,7 +128,7 @@ def test_preparation_runs_branches_merges_and_stops_at_humans(mesh, store):
     assert store.pack_versions(st["case_id"]) == []
     out = replay(st["case_id"])
     actors = {e["actor"] for e in out["events"]}
-    assert set(SCRIPTS) - {"pack_transmit"} <= actors and "orchestrator" in actors
+    assert set(SCRIPTS) - {"pack_transmit_agent"} <= actors and "orchestrator" in actors
     assert out["chains"]["m1"]["ok"]
 
 

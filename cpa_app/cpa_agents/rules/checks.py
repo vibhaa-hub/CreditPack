@@ -38,6 +38,21 @@ def outcome(result: str) -> dict:
             "opens_hit": state_effect in ("hit_open", "halted"), "halts_case": state_effect == "halted"}
 
 
+def halted(state: dict) -> bool:
+    """The case is halted (DT-3) while an open hit has a halting outcome (confirmed_match), or after an
+    analyst recorded a true match (`case_halted`, set only by that human decision). Derived rather than
+    stored by agents, so the parallel due-diligence agents never write a shared flag."""
+    if state.get("case_halted"):
+        return True
+    for h in state.get("hits_open") or []:
+        try:
+            if outcome(h.get("result") or "")["halts_case"]:
+                return True
+        except ValueError:
+            continue
+    return False
+
+
 def parties_from_state(state: dict) -> list[dict]:
     """Entity (P-0) plus every recorded director, shareholder and UBO, one entry per party ID
     (BR-D02: all are screened). Two parties with the same name are two entries."""

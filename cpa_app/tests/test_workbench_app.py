@@ -23,7 +23,7 @@ PEOPLE = {"jsmith": ("Jane Smith", "account_manager"), "bjones": ("Bob Jones", "
           "fc7": ("Analyst Seven", "financial_crime_analyst"), "ob4": ("Onboarding Four", "onboarding_analyst"),
           "pc2": ("Pricing Committee", "pricing_authority"), "uw3": ("Credit Underwriter", "credit_underwriter"),
           "ops1": ("Ops One", "operations"), "aud": ("Audit Person", "auditor")}
-WB_SCRIPTS = {**SCRIPTS, "post_approval": [("initiate_handoffs", {})]}
+WB_SCRIPTS = {**SCRIPTS, "post_approval_agent": [("initiate_handoffs", {})]}
 
 
 @pytest.fixture
@@ -123,7 +123,7 @@ def test_preparation_runs_in_background_and_status_reports(app):
     sid = open_case(c)
     assert c.post(f"/api/cases/{sid}/run/preparation").status_code in (200, 409)   # second start refused while running
     s = wait_run(c, sid)
-    assert s["state"] == "finished" and "pack_validation" in s["agents_completed"]
+    assert s["state"] == "finished" and "pack_validation_agent" in s["agents_completed"]
     d = detail(c, sid)
     assert d["state"]["case_id"].startswith("CASE-") and d["gate"]["result"] == "BLOCK"
     assert any("pricing and terms authorisation missing" in g["reason"] for g in d["gate"]["gaps"])

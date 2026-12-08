@@ -1,4 +1,4 @@
-"""document-extraction LDU (DU-02, design D8): structured extraction of uploaded files, wherever
+"""document-extraction LDU (CAP-02, design D8): structured extraction of uploaded files, wherever
 they are stored. CPU-heavy parsing and OCR scale here, apart from the LLM steps that read the result.
 
   POST /structure {location, filename} -> the structured extraction (cpa_agents.extract.structured):

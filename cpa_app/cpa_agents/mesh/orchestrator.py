@@ -3,21 +3,22 @@ parallel evidence assembly, merges and gate routing are graph edges, not model c
 gate is the end of a run; the next run starts from persisted session state.
 
 preparation:
-  START -> capture_request -> intake_classifier
-        -> [ entity_structure -> due_diligence(sanctions || identity || adverse_media -> merge -> dd_summary) ]
-        || [ document_ingestion -> bureau_external ]
-        -> evidence_join -> merge_evidence -> gap_consolidator -> pack_request -> financial_analysis
+  START -> capture_request -> intake_classifier_agent
+        -> [ entity_structure_agent -> due_diligence(sanctions || identity || adverse_media -> merge -> dd_summary_agent) ]
+        || [ document_ingestion_agent -> bureau_external_agent ]
+        -> evidence_join -> merge_evidence -> gap_consolidator_agent -> pack_request_agent -> financial_analysis_agent
         -> narrative_drafting(background || management || conduct || security_esg -> merge -> critic)
-        -> pack_validation -> await_humans
-submission:     START -> submission_gate --pass--> pack_transmit ; --blocked--> report_blocked
-post_approval:  START -> post_approval
+        -> pack_validation_agent -> await_humans
+submission:     START -> submission_gate --pass--> pack_transmit_agent ; --blocked--> report_blocked
+post_approval:  START -> post_approval_agent
 """
 from datetime import date
 
 from google.adk.agents import Context
 from google.adk.workflow import START, JoinNode, Workflow
 
-from ..ldu.manifest import check_agents
+from ..ldu.limits import check_overrides
+from ..ldu.manifest import check_agents, get_manifest
 from ..rules.gate import evaluate
 from ..rules.policy import load_policy
 from ..tools._common import merge_partitions, merged_view
@@ -87,29 +88,30 @@ def build_workflows(llm=None, dispatch=None) -> dict:
     LDUs; omit it to run every agent in-process (tests, `adk web`)."""
     agents = build(llm)
     check_agents(agents)                # every built agent is in exactly one LDU (deployable-units spec)
+    check_overrides(get_manifest())     # every CPA_LDU_<NAME>_* override names a manifest LDU
     # With a dispatcher, each agent node becomes a remote step on the agent's LDU (same name, same
     # place in the graph); without one, the agents run in this process as before.
     a = {n: dispatch.node(n) for n in agents} if dispatch else agents
     due_diligence = Workflow(name="due_diligence", edges=[
-        (START, (a["dd_sanctions"], a["dd_identity"], a["dd_adverse_media"]), JoinNode(name="dd_join"),
-         merge_due_diligence, a["dd_summary"]),
+        (START, (a["dd_sanctions_agent"], a["dd_identity_agent"], a["dd_adverse_media_agent"]), JoinNode(name="dd_join"),
+         merge_due_diligence, a["dd_summary_agent"]),
     ])
     narrative_drafting = Workflow(name="narrative_drafting", edges=[
-        (START, (a["nd_business_background"], a["nd_management_assessment"], a["nd_conduct_performance"],
-                 a["nd_security_esg"]), JoinNode(name="drafts_join"), merge_drafts, a["nd_critic"]),
+        (START, (a["nd_business_background_agent"], a["nd_management_assessment_agent"], a["nd_conduct_performance_agent"],
+                 a["nd_security_esg_agent"]), JoinNode(name="drafts_join"), merge_drafts, a["nd_critic_agent"]),
     ])
     evidence_join = JoinNode(name="evidence_join")
     preparation = Workflow(name="cpa_preparation", edges=[
-        (START, capture_request, a["intake_classifier"], (a["entity_structure"], a["document_ingestion"])),
-        (a["entity_structure"], due_diligence, evidence_join),
-        (a["document_ingestion"], a["bureau_external"], evidence_join),
-        (evidence_join, merge_evidence, a["gap_consolidator"], a["pack_request"], a["financial_analysis"],
-         narrative_drafting, a["pack_validation"], await_humans),
+        (START, capture_request, a["intake_classifier_agent"], (a["entity_structure_agent"], a["document_ingestion_agent"])),
+        (a["entity_structure_agent"], due_diligence, evidence_join),
+        (a["document_ingestion_agent"], a["bureau_external_agent"], evidence_join),
+        (evidence_join, merge_evidence, a["gap_consolidator_agent"], a["pack_request_agent"], a["financial_analysis_agent"],
+         narrative_drafting, a["pack_validation_agent"], await_humans),
     ])
     submission = Workflow(name="cpa_submission", edges=[
         (START, submission_gate),
-        (submission_gate, {"pass": a["pack_transmit"], "blocked": report_blocked}),
+        (submission_gate, {"pass": a["pack_transmit_agent"], "blocked": report_blocked}),
     ])
-    post_approval = Workflow(name="cpa_post_approval", edges=[(START, a["post_approval"])])
+    post_approval = Workflow(name="cpa_post_approval", edges=[(START, a["post_approval_agent"])])
     return {"preparation": preparation, "submission": submission, "post_approval": post_approval,
             "agents": agents, "due_diligence": due_diligence, "narrative_drafting": narrative_drafting}

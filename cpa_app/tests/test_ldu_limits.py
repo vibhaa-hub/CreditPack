@@ -7,7 +7,7 @@ from google.adk.sessions import InMemorySessionService
 from google.genai import types
 
 from cpa_agents.ldu import limits
-from cpa_agents.ldu.manifest import Ldu, get_manifest
+from cpa_agents.ldu.manifest import Ldu, ManifestError, get_manifest
 from cpa_agents.ldu.runtime import InProcessLdus
 from cpa_agents.ldu.worker import run_step
 from cpa_agents.mesh.agents import build
@@ -63,16 +63,16 @@ def test_concurrency_limit_per_replica():
 
 
 def test_rate_limited_twice_then_succeeds_and_tools_run_once(store):
-    name = "financial_analysis"
+    name = "financial_analysis_agent"
     flaky = Flaky(calls=list(SCRIPTS[name]), final=f"{name} done", seen_instructions=[], fail=2, failed=[])
     agents = build(llm=lambda n: flaky if n == name else factory({})(n))
 
     async def go():
         return await run_step(agents[name], "case-l1", {"case_id": "CASE-L1"}, "go")
     out = asyncio.run(go())
-    assert limits.LIMITERS["financial-agent"].retries == 2
+    assert limits.LIMITERS["financial"].retries == 2
     assert len(out["delta"]["facilities"]) == 1                       # record_facility ran once
-    assert out["output"] == "financial_analysis done"
+    assert out["output"] == "financial_analysis_agent done"
 
 
 def test_retries_exhausted_fail_the_run_and_stop_it(store):
@@ -81,17 +81,17 @@ def test_retries_exhausted_fail_the_run_and_stop_it(store):
     async def go():
         sessions = InMemorySessionService()
         await sessions.create_session(app_name=APP, user_id=USER, session_id="case-l2", state={"request_text": REQUEST})
-        ldus = InProcessLdus(llm=lambda n: always if n == "pack_request" else factory(SCRIPTS)(n))
+        ldus = InProcessLdus(llm=lambda n: always if n == "pack_request_agent" else factory(SCRIPTS)(n))
         runs = Runs(sessions, ldus.workflows, ldus=ldus)
         runs.start("case-l2", "preparation", REQUEST, "Jane Smith")
         await runs.wait("case-l2")
         await ldus.stop()
         return runs.status("case-l2")
     s = asyncio.run(go())
-    assert s["state"] == "failed" and s["failed_step"] == "pack_request"
+    assert s["state"] == "failed" and s["failed_step"] == "pack_request_agent"
     assert "RateLimitError" in s["error"] or "429" in s["error"]
-    assert "financial_analysis" not in s["agents_completed"]
-    assert limits.LIMITERS["pack-agent"].retries == get_manifest().ldu("pack-agent").max_attempts - 1
+    assert "financial_analysis_agent" not in s["agents_completed"]
+    assert limits.LIMITERS["pack"].retries == get_manifest().ldu("pack").max_attempts - 1
 
 
 def test_non_transient_errors_are_not_retried():
@@ -116,13 +116,13 @@ def test_non_transient_errors_are_not_retried():
 
 def test_model_per_ldu_from_environment(monkeypatch):
     monkeypatch.setenv("CPA_MODEL", "gemini-2.5-flash")
-    monkeypatch.setenv("CPA_LDU_NARRATIVE_AGENT_MODEL", "gemini-2.5-pro")
-    monkeypatch.setenv("CPA_LDU_NARRATIVE_AGENT_CONCURRENCY", "7")
+    monkeypatch.setenv("CPA_LDU_NARRATIVE_MODEL", "gemini-2.5-pro")
+    monkeypatch.setenv("CPA_LDU_NARRATIVE_CONCURRENCY", "7")
     a = build()
-    assert a["nd_critic"].model.model == "gemini-2.5-pro" and a["nd_security_esg"].model.model == "gemini-2.5-pro"
-    assert a["intake_classifier"].model.model == "gemini-2.5-flash"
-    assert limits.LIMITERS["narrative-agent"].s.concurrency == 7
-    assert limits.LIMITERS["intake-agent"].s.concurrency == get_manifest().ldu("intake-agent").concurrency
+    assert a["nd_critic_agent"].model.model == "gemini-2.5-pro" and a["nd_security_esg_agent"].model.model == "gemini-2.5-pro"
+    assert a["intake_classifier_agent"].model.model == "gemini-2.5-flash"
+    assert limits.LIMITERS["narrative"].s.concurrency == 7
+    assert limits.LIMITERS["intake"].s.concurrency == get_manifest().ldu("intake").concurrency
 
 
 def test_limited_model_keeps_its_class(monkeypatch):
@@ -130,6 +130,30 @@ def test_limited_model_keeps_its_class(monkeypatch):
     from google.adk.models.lite_llm import LiteLlm
     monkeypatch.setenv("CPA_MODEL", "mistral/mistral-large-latest")
     a = build()
-    assert isinstance(a["intake_classifier"].model, LiteLlm)
+    assert isinstance(a["intake_classifier_agent"].model, LiteLlm)
     monkeypatch.setenv("CPA_MODEL", "gemini-2.5-flash")
-    assert isinstance(build()["intake_classifier"].model, Gemini)
+    assert isinstance(build()["intake_classifier_agent"].model, Gemini)
+
+
+def test_override_under_old_ldu_name_stops_startup():
+    """Scenario: Override left under the old LDU name."""
+    m = get_manifest()
+    with pytest.raises(ManifestError, match="CPA_LDU_NARRATIVE_AGENT_MODEL names no LDU in the manifest: "
+                                            "use CPA_LDU_NARRATIVE_MODEL"):
+        limits.check_overrides(m, {"CPA_LDU_NARRATIVE_AGENT_MODEL": "gemini-2.5-pro"})
+    with pytest.raises(ManifestError, match="CPA_LDU_NOWHERE_CONCURRENCY names no LDU in the manifest$"):
+        limits.check_overrides(m, {"CPA_LDU_NOWHERE_CONCURRENCY": "2"})
+
+
+def test_overrides_for_known_ldus_and_global_settings_pass():
+    limits.check_overrides(get_manifest(), {
+        "CPA_LDU_NARRATIVE_MODEL": "x", "CPA_LDU_DUE_DILIGENCE_MAX_ATTEMPTS": "6",
+        "CPA_LDU_MASTER_DATA_CONCURRENCY": "2", "CPA_LDU_MODE": "distributed", "CPA_LDU_SLOTS": "3",
+        "CPA_LDU_WORKER_TIMEOUT": "30", "CPA_LDU_MANIFEST": "m.yaml"})
+
+
+def test_build_refuses_old_override(monkeypatch):
+    from cpa_agents.mesh.orchestrator import build_workflows
+    monkeypatch.setenv("CPA_LDU_PACK_AGENT_MODEL", "gemini-2.5-pro")
+    with pytest.raises(ManifestError, match="use CPA_LDU_PACK_MODEL"):
+        build_workflows(factory({}))

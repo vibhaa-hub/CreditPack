@@ -94,6 +94,9 @@ def test_r3_undispositioned_hit_and_halt():
                           "result": "potential_match"}])
     assert "R3" in _rules(r) and "A. Director (P-1)/sanctions" in r["gaps"][0]["reason"]
     assert any("halted" in g["reason"] for g in _eval(case_halted=True)["gaps"])
+    confirmed = _eval(hits_open=[{"party_id": "P-1", "party_name": "A. Director", "check": "sanctions",
+                                  "result": "confirmed_match"}])
+    assert any("halted" in g["reason"] for g in confirmed["gaps"])      # derived from the open hit
 
 
 def test_r4_unreviewed_decision_language_uncited():

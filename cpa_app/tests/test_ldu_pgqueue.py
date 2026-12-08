@@ -30,7 +30,7 @@ async def main():
     while time.time() < go_at:
         time.sleep(0.005)
     while True:
-        j = await q.claim("due-diligence-agent", name)
+        j = await q.claim("due-diligence", name)
         if j is None:
             break
         got.append(j.id)
@@ -66,7 +66,7 @@ def test_two_worker_processes_claim_each_job_exactly_once(store, db_url):
 
 
 async def _enqueue(q, n):
-    return [await q.enqueue("run-1", "case-1", "due-diligence-agent", "dd_sanctions", {"i": i}) for i in range(n)]
+    return [await q.enqueue("run-1", "case-1", "due-diligence", "dd_sanctions_agent", {"i": i}) for i in range(n)]
 
 
 async def _all(q, ids):
@@ -77,11 +77,11 @@ def test_claim_release_heartbeat_expiry(store):
     async def go():
         t = [1000.0]
         q = PostgresQueue(clock=lambda: t[0])
-        jid = await q.enqueue("r1", "c1", "narrative-agent", "nd_critic", {"x": 1})
-        assert await q.claim("due-diligence-agent", "w1") is None        # another LDU's queue
-        j = await q.claim("narrative-agent", "w1")
+        jid = await q.enqueue("r1", "c1", "narrative", "nd_critic_agent", {"x": 1})
+        assert await q.claim("due-diligence", "w1") is None        # another LDU's queue
+        j = await q.claim("narrative", "w1")
         assert j.id == jid and j.state == CLAIMED and j.payload == {"x": 1}
-        assert await q.claim("narrative-agent", "w2") is None
+        assert await q.claim("narrative", "w2") is None
         t[0] += 30
         await q.heartbeat(jid)
         t[0] += 20
@@ -89,8 +89,8 @@ def test_claim_release_heartbeat_expiry(store):
         t[0] += 10
         assert [x.id for x in await q.expired(25)] == [jid]
         await q.release(jid)
-        assert (await q.get(jid)).state == QUEUED and q.queued_ldus() == {"narrative-agent"}
-        j2 = await q.claim("narrative-agent", "w2")
+        assert (await q.get(jid)).state == QUEUED and q.queued_ldus() == {"narrative"}
+        j2 = await q.claim("narrative", "w2")
         assert j2.claimed_by == "w2" and j2.attempts == 2
         await q.fail(jid, "boom")
         assert (await q.wait(jid, timeout=1)).error == "boom"
@@ -103,8 +103,8 @@ def test_notify_wakes_waiters_without_polling(store):
         q = PostgresQueue(poll=60)
         lst = await asyncio.to_thread(listener)
         assert await asyncio.to_thread(lst.connected.wait, 10)
-        jid = await q.enqueue("r1", "c1", "pack-agent", "pack_validation", {})
-        await q.claim("pack-agent", "w1")
+        jid = await q.enqueue("r1", "c1", "pack", "pack_validation_agent", {})
+        await q.claim("pack", "w1")
 
         def later():
             time.sleep(0.5)
@@ -116,11 +116,11 @@ def test_notify_wakes_waiters_without_polling(store):
 
         def later_enqueue():
             time.sleep(0.5)
-            run(q.enqueue("r1", "c1", "intake-agent", "intake_classifier", {}))
+            run(q.enqueue("r1", "c1", "intake", "intake_classifier_agent", {}))
         threading.Thread(target=later_enqueue).start()
         t0 = time.monotonic()
-        await q.wait_for_work("intake-agent", timeout=30)
-        assert time.monotonic() - t0 < 10 and "intake-agent" in q.queued_ldus()
+        await q.wait_for_work("intake", timeout=30)
+        assert time.monotonic() - t0 < 10 and "intake" in q.queued_ldus()
     run(go())
 
 
@@ -160,13 +160,13 @@ def test_requeue_expired_on_postgres(store):
     async def go():
         t = [1000.0]
         q = PostgresQueue(clock=lambda: t[0])
-        jid = await q.enqueue("r1", "c1", "narrative-agent", "nd_critic", {})
-        await q.claim("narrative-agent", "dead")
+        jid = await q.enqueue("r1", "c1", "narrative", "nd_critic_agent", {})
+        await q.claim("narrative", "dead")
         t[0] += 30
-        assert await q.requeue_expired("narrative-agent", 60) == []
+        assert await q.requeue_expired("narrative", 60) == []
         t[0] += 31
-        assert await q.requeue_expired("due-diligence-agent", 60) == []
-        assert await q.requeue_expired("narrative-agent", 60) == [jid]
-        j = await q.claim("narrative-agent", "w2")
+        assert await q.requeue_expired("due-diligence", 60) == []
+        assert await q.requeue_expired("narrative", 60) == [jid]
+        j = await q.claim("narrative", "w2")
         assert j.id == jid and j.attempts == 2 and j.claimed_by == "w2"
     run(go())

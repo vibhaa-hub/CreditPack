@@ -127,3 +127,6 @@ class InMemoryQueue(StepQueue):
 
     def queued_ldus(self) -> set[str]:
         return {j.ldu for j in self._jobs.values() if j.state == QUEUED}
+
+    def unfinished_ldus(self) -> set[str]:
+        return {j.ldu for j in self._jobs.values() if not j.finished}

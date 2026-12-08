@@ -9,7 +9,7 @@ It covers:
 1. Overview, tech stack and repository layout
 2. High-level design (layers, deployment diagram, runtime modes)
 3. Agent mesh (19 agents, skills, tool allowlists, workflow graphs, state partitions, audit callbacks)
-4. Least Deployable Units (manifest, units, mapping to `AST.md` DU-01..DU-12)
+4. Least Deployable Units (manifest, units, capabilities `AST.md` CAP-01..CAP-12)
 5. Low-level design (step lifecycle, queue, heartbeats, retries, process bootstrap)
 6. Data and persistence (tables, hash-chained audit, human write path)
 7. Rules, policy and tools (calculations, DT-2 gate R1..R8, `policy.yaml`)

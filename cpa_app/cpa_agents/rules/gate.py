@@ -226,7 +226,7 @@ def evaluate(state: dict, policy: Policy, as_at: str | None = None) -> dict:
         who = f"{h.get('party_name') or h.get('party')} ({h.get('party_id')})"
         gaps.append(_gap("R3", f"undispositioned {h.get('result', 'hit')}: {who}/{h.get('check')}",
                          "authorised analyst to record a disposition with rationale (REQ-032)"))
-    if state.get("case_halted"):
+    if ch.halted(state):
         gaps.append(_gap("R3", "case halted: confirmed match escalated to Financial Crime Compliance",
                          "await Financial Crime Compliance outcome"))
 
