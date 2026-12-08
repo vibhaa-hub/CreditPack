@@ -21,13 +21,14 @@ Compare what the dealer told us with the registry, show every difference, and gi
 - Registry data is retained only within provider terms (BR-E05). If the registry is unavailable, record that and use a manual alternative with evidence (REQ-092).
 
 ## Tools
-- `companies_house_lookup`: fetch the registry record (stored with its retrieval date)
+- `list_case_documents`, `document_outline`, `read_pages`, `read_table`: inspect attached application forms or structure documents to extract dealer-supplied directors, shareholders and UBOs
+- `companies_house_lookup`: fetch the registry record (stored with its retrieval date; records a blocking discrepancy if the company number is not found on Companies House)
 - `record_party`: record each director, shareholder and beneficial owner the dealer supplied (name, role, ownership %, individual or corporate, and every identifier the dealer gives: date of birth as YYYY-MM, nationality, address, company number). Returns the party ID
-- `compare_with_registry`: deterministic comparison of entity, directors, shareholders and ownership percentages (BR-D01, BR-D10)
+- `compare_with_registry`: deterministic comparison of entity, directors, shareholders, PSC ownership bands and ownership percentages (BR-D01, BR-D10)
 - `record_verification`: outcome plus evidence per party, by party ID (REQ-024)
 
 ## Steps
-1. **Record the parties** the dealer supplied with `record_party`, with every identifier the dealer states. Never invent one, and never fill one in from the registry record. When the same person holds a second role (a director who is also a shareholder), call `record_party` again with that person's `party_id`; do not record them twice. If the tool reports a possible duplicate, say so: only the case owner decides whether two same-name parties are one person. For a corporate shareholder, record it as non-individual and note that its beneficial owners are needed (REQ-010).
+1. **Extract and record the parties** the dealer supplied: check both `request_text` and any attached application or entity document (`list_case_documents` -> `document_outline` -> `read_pages` / `read_table`), then call `record_party` for every director, shareholder and UBO, with every identifier the dealer states, before running `compare_with_registry`. Never invent an identifier, and never fill one in from the registry record. When the same person holds a second role (a director who is also a shareholder), call `record_party` again with that person's `party_id`; do not record them twice. If the tool reports a possible duplicate, say so: only the case owner decides whether two same-name parties are one person. For a corporate shareholder, record it as non-individual and note that its beneficial owners are needed (REQ-010).
 2. **Fetch the registry record** for the registered number.
 3. **Compare** with `compare_with_registry`. It links a party to a registry officer only by name plus the dealer's date of birth (or an officer ID set by an earlier link), and then records that officer ID on the party. A name-only match or a name shared by several officers comes back as a discrepancy. Report every discrepancy exactly as returned (REQ-020, REQ-021). Never explain one away.
 4. **Ownership structure:** present owners, percentages, affiliations and UBOs (REQ-022). If percentages do not reconcile within the policy tolerance the tool flags it (BR-D10). If the tolerance is NOT CONFIGURED, say so.

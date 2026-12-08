@@ -36,6 +36,7 @@ _LABELS = {
     "utilisation_pct": r"utilisation",
 }
 _PLAIN_NUMBER = re.compile(r"(?<![\w,.\-])(-?\d+(?:\.\d+)?)(?![\d,]|\.\d)")
+_ISO_DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 
 RULE_ORDER = ("R1", "R2", "R3", "R4", "R5", "R6")
 
@@ -71,7 +72,7 @@ def _figures_in(text: str) -> dict[str, list[float]]:
     out: dict[str, list[float]] = {}
     for key, label in _LABELS.items():
         for m in re.finditer(label, text or "", re.IGNORECASE):
-            window = text[m.end():m.end() + 160].split("\n", 1)[0]
+            window = _ISO_DATE.sub(" ", text[m.end():m.end() + 160].split("\n", 1)[0])
             cands = [float(n) for n in _PLAIN_NUMBER.findall(window)]
             if cands:
                 out.setdefault(key, []).append(cands)

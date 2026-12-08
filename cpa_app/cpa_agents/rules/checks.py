@@ -5,6 +5,7 @@ from .parties import party_list
 from .policy import Policy
 from .validity import assess
 
+
 CHECK_TYPES = ("kyc", "aml", "sanctions", "idv", "adverse_media", "fca_regulatory")
 CHECK_VALIDITY_CLASS = {"sanctions": "sanctions_screening", "idv": "idv_result", "adverse_media": "adverse_media"}
 
@@ -126,5 +127,7 @@ def register_status(register: list[dict], records: list[dict], hits_open: list[d
                 st.update(status="complete", reason=None, dispositioned=True)   # hit no longer open
             else:
                 st.update(status="open", reason=o["case_effect"] + f" ({o['action']})")
+            st.update(tool_used=rec.get("tool_used"), list_version=rec.get("list_version"),
+                      evidence_ref=rec.get("evidence_ref"), check_date=rec.get("date"))
         status.append(st)
     return status

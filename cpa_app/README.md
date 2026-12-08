@@ -181,11 +181,14 @@ docker compose down -v                                 # remove containers AND t
 ## 6. Run a demo case
 
 1. Sign in as a case owner (for example `jsmith`, Account Manager).
-2. **New case** lists two fictional sample cases. **Open** one, and preparation starts on its own:
-   - **01 Acme Motors, increased borrowing:** clean figures, including iXBRL accounts that match
+2. **New case** lists three sample cases. **Open** one, and preparation starts on its own:
+   - **01 Acme Motors, increased borrowing:** fictional demo figures (`01234567`), including iXBRL accounts that match
      the spreadsheets.
-   - **02 Brightway Cars, new dealer:** FY2025 management accounts disagree with the audited
+   - **02 Brightway Cars, new dealer:** fictional demo (`01234567`) where FY2025 management accounts disagree with the audited
      accounts, so the Analysis tab shows two blocking differences.
+   - **03 Vertu Motors, live demo:** real active UK motor dealer group (**Vertu Motors plc**, registered number `05984855`)
+     paired with illustrative wholesale facility documents so you can exercise live Companies House, GOV.UK Sanctions List,
+     public adverse-media, and public-registry credit checks end to end.
 
    To make your own case, use **New case**, paste the request text and drop documents from
    `samples/` (or your own files).
@@ -272,6 +275,16 @@ step, because tool calls are not idempotent.
 | `sqlite:///path/to/file.db` | another SQLite file |
 | `postgresql://user:password@host:5432/cpa` | Postgres 15+ (target) |
 
+**External verification (`external-adapters` LDU).** Live zero-cost UK public providers require no
+paid subscriptions:
+- `COMPANIES_HOUSE_API_KEY` — free REST API key from the Companies House Developer Hub. When unset,
+  registry and public-credit lookups safely return `unavailable` (`REQ-092` manual fallback).
+- `UK_SANCTIONS_URL` / `UK_SANCTIONS_REFRESH_HOURS` (default `24`) — streams GOV.UK's official
+  `UK-Sanctions-List.xml` (no API key needed) into a compact indexed SQLite database at
+  `cpa_agents/.adk/cache/uk_sanctions.sqlite3` (~2 MB, shared between `start.ps1` and Docker).
+- `CPA_CREDIT_REFERENCE_MODE` — `public_proxy` (default: Companies House charges/insolvency/overdue
+  filings + The Gazette notices) or `unavailable` (manual credit report upload).
+
 **OCR.** Scanned PDFs and images are read with Tesseract when it is installed. The Docker image
 has it. For the single process, install Tesseract for Windows (for example
 `winget install UB-Mannheim.TesseractOCR`) and either put it on PATH or set
@@ -347,8 +360,10 @@ records a human decision.
   corrects the figures or records an explanation (workbench action `explain_difference`).
 - **Parallel agents** write to their own partition of shared keys, which a merge step folds back
   after each join, so no write is lost.
-- **External sources** (Companies House, bureau, screening, Credit) are stubs backed by
-  `cpa_agents/stubs/*.json`.
+- **External sources** route through the `external-adapters` LDU: live UK Companies House API,
+  stream-indexed GOV.UK UK Sanctions List (`uk_sanctions.sqlite3`), public adverse media (Companies
+  House Disqualified Officers, The Gazette, Google News UK RSS), and public-registry credit
+  indicators (`public_proxy` or `unavailable` manual fallback). Credit transmission remains local.
 
 ### Least Deployable Units (LDUs)
 

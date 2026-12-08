@@ -24,17 +24,18 @@ def save_template_section(section: str, text: str, evidence_refs: list[str], too
                 + "; ".join(h["text"] for h in hits)}
     if not (text or "").strip():
         return {"status": "error", "message": "empty section"}
-    version = get_store().add_section_version(st["case_id"], section, text, evidence_refs,
+    clean_ev = [str(x).strip() for x in (evidence_refs or []) if x is not None and str(x).strip()]
+    version = get_store().add_section_version(st["case_id"], section, text, clean_ev,
                                               label="non-human draft", reviewed=False,
                                               actor=tool_context.agent_name)
     k = wkey("sections", tool_context)
     secs = dict(st.get(k) or {})
-    secs[section] = dict(text=text, evidence=list(evidence_refs or []), label="non-human draft",
+    secs[section] = dict(text=text, evidence=clean_ev, label="non-human draft",
                          drafted_by=tool_context.agent_name, reviewed=False,
-                         supported=bool(evidence_refs), version=version)
+                         supported=bool(clean_ev), version=version)
     st[k] = secs
     return {"status": "ok", "reviewed": False, "version": version,
-            **({} if evidence_refs else {"warning": "no evidence cited: will fail validation (ARCH-G08)"})}
+            **({} if clean_ev else {"warning": "no evidence cited: will fail validation (ARCH-G08)"})}
 
 
 def review_drafts(tool_context: ToolContext) -> dict:

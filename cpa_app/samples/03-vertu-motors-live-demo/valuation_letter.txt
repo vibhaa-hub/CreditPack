@@ -1,0 +1,3 @@
+ILLUSTRATIVE DEMO DATA - for testing Credit Pack Workbench only.
+Valuer's letter, 2026-11-15. Subject: Vertu Motors plc, debenture over funded vehicle stock.
+Basis: desktop stock audit valuation. Value: 18,000,000 GBP.

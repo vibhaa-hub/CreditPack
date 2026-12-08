@@ -253,3 +253,10 @@ def test_exception_is_per_party_id_not_per_name():
     r = _eval(parties=parties, checks=checks, exceptions=exc)
     assert [g["item"] for g in r["gaps"] if g["rule"] == "R2"] == ["P-3/kyc"]
     assert any(a["rule"] == "R2" and "P-2/kyc" in a["reason"] for a in r["advisories"])
+
+
+def test_iso_date_near_measure_label_is_not_mistaken_for_figure():
+    secs = copy.deepcopy(READY["sections"])
+    secs["conduct_performance"] = SEC("Facility utilisation as at 2026-11-01 is 80.00%, with gearing 1.50x.")
+    r = _eval(sections=secs)
+    assert r["result"] == "PASS" and r["gaps"] == []

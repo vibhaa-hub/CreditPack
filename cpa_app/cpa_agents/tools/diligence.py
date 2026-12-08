@@ -21,38 +21,53 @@ def _identity(p: dict) -> dict:
 
 
 def sanctions_screen(party_id: str, tool_context: ToolContext) -> dict:
-    """Screen one party, by party_id (from check_register; P-0 is the dealer entity), against
-    sanctions lists (STUB data until the screening adapter exists). The provider receives the party's
-    name with its date of birth, nationality and type, so a namesake is not mistaken for a listed
-    person. Then record the result with record_check_result."""
+    """Screen one party, by party_id (from check_register; P-0 is the dealer entity), against the UK
+    Sanctions List via external-adapters. The adapter receives the party's name with its date of
+    birth, nationality and type, so a namesake is not mistaken for a listed person. Returns the
+    result with list version, matched targets (if any) and date; then record it with
+    record_check_result, passing the list_version."""
     st = S(tool_context)
     p, err = _party(st, party_id)
     if err:
         return err
     r = adapters.lookup("sanctions", party=_identity(p))              # external-adapters LDU
-    return {"status": "ok", "party_id": p["party_id"], "party_name": p["name"], "result": r["result"],
-            "matched_on": r.get("matched_on", []), "identifiers_sent": r.get("identifiers_sent", []),
-            "list_version": r.get("list_version", "STUB"), "date": today()}
+    out = {"status": "ok", "party_id": p["party_id"], "party_name": p["name"], "result": r["result"],
+           "matched_on": r.get("matched_on", []), "identifiers_sent": r.get("identifiers_sent", []),
+           "list_version": r.get("list_version", "UNAVAILABLE"),
+           "provider": r.get("provider", "UK Sanctions List (FCDO/OFSI)"), "date": today()}
+    if r.get("matches"):
+        out["matches"] = r["matches"]
+    return out
 
 
 def adverse_media_search(party_id: str, tool_context: ToolContext) -> dict:
-    """Adverse media search for one party, by party_id (STUB data until the adapter exists). Anything
-    adverse is a potential_match for human disposition."""
+    """Public adverse-media and disqualification search for one party, by party_id, via
+    external-adapters. A company is also searched on The Gazette by its company number. Any adverse
+    signal returns potential_match with source references for human disposition."""
     st = S(tool_context)
     p, err = _party(st, party_id)
     if err:
         return err
-    r = adapters.lookup("adverse_media", party=_identity(p))          # external-adapters LDU
-    return {"status": "ok", "party_id": p["party_id"], "party_name": p["name"], "result": r["result"],
-            "matched_on": r.get("matched_on", []), "identifiers_sent": r.get("identifiers_sent", []),
-            "sources_searched": r.get("sources_searched", ["STUB news index"]), "date": today()}
+    reg_num = (p.get("company_number") or "").strip()
+    params = {"party": _identity(p), **({"registered_number": reg_num} if reg_num else {})}
+    r = adapters.lookup("adverse_media", **params)                    # external-adapters LDU
+    out = {"status": "ok", "party_id": p["party_id"], "party_name": p["name"], "result": r["result"],
+           "matched_on": r.get("matched_on", []), "identifiers_sent": r.get("identifiers_sent", []),
+           "sources_searched": r.get("sources_searched", []),
+           "provider": r.get("provider", "Public Adverse Media"), "date": today()}
+    if reg_num:
+        out["registered_number"] = reg_num
+    if r.get("hits"):
+        out["hits"] = r["hits"]
+    return out
 
 
 def record_check_result(party_id: str, check: str, result: str, tool_used: str, evidence_ref: str,
                         tool_context: ToolContext, manual: bool = False, performed_by: str = "",
-                        scope: str = "", check_date: str = "") -> dict:
+                        scope: str = "", check_date: str = "", list_version: str = "") -> dict:
     """Record one check for one party, by party_id exactly as check_register lists it (REQ-033);
     a name is refused. check: kyc | aml | sanctions | idv | adverse_media | fca_regulatory.
+    For sanctions, pass the list_version sanctions_screen returned.
     result: clear | potential_match | confirmed_match | unavailable | expired | idv_failed.
     Evidence is mandatory. A manual check also needs performed_by (REQ-035/092). A potential or
     confirmed match opens a hit that only an authorised human can disposition (DT-3)."""
@@ -74,7 +89,7 @@ def record_check_result(party_id: str, check: str, result: str, tool_used: str, 
         return {"status": "error", "message": str(e)}
     rec = dict(party_id=p["party_id"], party_name=p["name"], check=check, result=o["outcome"], tool_used=tool_used,
                evidence_ref=evidence_ref, manual=bool(manual), performed_by=performed_by or tool_context.agent_name,
-               scope=scope, date=check_date or today(), list_version=None)
+               scope=scope, date=check_date or today(), list_version=list_version or None)
     if manual and (missing := ch.validate_manual({**rec, "performed_by": performed_by})):
         return {"status": "error", "message": "; ".join(missing)}
     append(st, "checks", rec, tool_context)

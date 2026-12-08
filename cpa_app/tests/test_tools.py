@@ -180,10 +180,13 @@ def test_dt3_recording_manual_and_fca(case):
                               performed_by="analyst-7")
     assert r["case_effect"] == "Check open until evidenced"
     t.record_party("Hit Test Person", "director", case, source="application form")
-    assert t.sanctions_screen("P-1", case)["result"] == "potential_match"          # no DOB: a person decides
-    r = t.record_check_result("P-1", "sanctions", "confirmed_match", "screening", "alert-9", case)
+    s = t.sanctions_screen("P-1", case)                                             # no DOB: a person decides
+    assert s["result"] == "potential_match" and s["matches"][0]["unique_id"] == "TEST0001"
+    r = t.record_check_result("P-1", "sanctions", "confirmed_match", "screening", "alert-9", case,
+                              list_version=s["list_version"])
     from cpa_agents.rules.checks import halted
     assert r["hit_opened"] and "case_halted" not in case.state and halted(case.state)
+    assert case.state["checks"][-1]["list_version"] == "UKSL-2026-11-01"
     reg = t.check_register(case)
     hit = reg["hits_open"][0]
     assert reg["summary"]["outstanding"] > 0 and (hit["party_id"], hit["party_name"]) == ("P-1", "Hit Test Person")
@@ -229,7 +232,7 @@ def test_parallel_agents_write_partitions_and_merge(case):
 def test_credit_search_needs_consent_and_staleness(case):
     assert t.credit_reference_lookup(case)["status"] == "blocked"
     t.record_info_item("consent", "signed", "form", "dealer", "2026-11-03", case)
-    assert t.credit_reference_lookup(case)["result"]["provider"].startswith("Experian")
+    assert "Public Registry Indicators" in t.credit_reference_lookup(case)["result"]["provider"]
     s = t.assess_staleness("sanctions_screening", "", case)
     assert s["stale"] is True and s["action"] == "Re-screen"
 
