@@ -129,5 +129,9 @@ def register_status(register: list[dict], records: list[dict], hits_open: list[d
                 st.update(status="open", reason=o["case_effect"] + f" ({o['action']})")
             st.update(tool_used=rec.get("tool_used"), list_version=rec.get("list_version"),
                       evidence_ref=rec.get("evidence_ref"), check_date=rec.get("date"))
+            if rec.get("evidence_items"):
+                st["evidence_items"] = rec["evidence_items"]
+            if rec.get("sources_searched"):
+                st["sources_searched"] = rec["sources_searched"]
         status.append(st)
     return status

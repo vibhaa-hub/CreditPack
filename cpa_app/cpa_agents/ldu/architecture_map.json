@@ -36,6 +36,7 @@
    "output_key": "dd_adverse_media_agent_summary",
    "parallel": true,
    "partitioned_writes": [
+    "_screening_evidence",
     "checks",
     "hits_open",
     "pending_human"
@@ -63,6 +64,7 @@
     "diligence.request_hit_disposition"
    ],
    "writes": [
+    "_screening_evidence",
     "checks",
     "hits_open",
     "pending_human"
@@ -112,6 +114,7 @@
    "output_key": "dd_sanctions_agent_summary",
    "parallel": true,
    "partitioned_writes": [
+    "_screening_evidence",
     "checks",
     "hits_open",
     "pending_human"
@@ -139,6 +142,7 @@
     "diligence.sanctions_screen"
    ],
    "writes": [
+    "_screening_evidence",
     "checks",
     "hits_open",
     "pending_human"
@@ -1423,6 +1427,23 @@
   "wholesale_manager": "Wholesale Manager"
  },
  "state_keys": {
+  "_screening_evidence": {
+   "read_by_agents": [],
+   "read_by_gate": false,
+   "read_by_tools": [
+    "diligence.adverse_media_search",
+    "diligence.record_check_result",
+    "diligence.sanctions_screen"
+   ],
+   "written_by_agents": [
+    "dd_adverse_media_agent",
+    "dd_sanctions_agent"
+   ],
+   "written_by_tools": [
+    "diligence.adverse_media_search",
+    "diligence.sanctions_screen"
+   ]
+  },
   "approved_terms": {
    "read_by_agents": [
     "post_approval_agent"
@@ -2631,13 +2652,19 @@
    "module": "diligence",
    "name": "adverse_media_search",
    "owner_ldu": "due-diligence",
-   "partitioned_writes": [],
-   "reads": [],
+   "partitioned_writes": [
+    "_screening_evidence"
+   ],
+   "reads": [
+    "_screening_evidence"
+   ],
    "reads_all": false,
    "used_by": [
     "dd_adverse_media_agent"
    ],
-   "writes": []
+   "writes": [
+    "_screening_evidence"
+   ]
   },
   "diligence.check_register": {
    "dynamic": false,
@@ -2670,7 +2697,9 @@
     "checks",
     "hits_open"
    ],
-   "reads": [],
+   "reads": [
+    "_screening_evidence"
+   ],
    "reads_all": false,
    "used_by": [
     "dd_adverse_media_agent",
@@ -2708,13 +2737,19 @@
    "module": "diligence",
    "name": "sanctions_screen",
    "owner_ldu": "due-diligence",
-   "partitioned_writes": [],
-   "reads": [],
+   "partitioned_writes": [
+    "_screening_evidence"
+   ],
+   "reads": [
+    "_screening_evidence"
+   ],
    "reads_all": false,
    "used_by": [
     "dd_sanctions_agent"
    ],
-   "writes": []
+   "writes": [
+    "_screening_evidence"
+   ]
   },
   "documents.document_outline": {
    "dynamic": false,

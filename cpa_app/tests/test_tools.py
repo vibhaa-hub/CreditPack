@@ -213,6 +213,87 @@ def test_a_result_counts_only_for_its_party(case):
     assert by["P-1/kyc"] == "complete" and by["P-2/kyc"] == "outstanding"
 
 
+def test_structured_evidence_preserved_across_single_and_multi_source_hits(case, monkeypatch):
+    import hashlib
+    import json
+    from cpa_agents.ldu.services import adapters
+    from cpa_agents.store.pack import assemble_pack
+
+    monkeypatch.delenv("CPA_ADAPTERS_FACTORY", raising=False)
+    monkeypatch.setattr(adapters, "PROVIDERS", {
+        **adapters.PROVIDERS,
+        "sanctions": lambda party: {
+            "result": "potential_match",
+            "provider": "UK Sanctions List (FCDO/OFSI)",
+            "list_version": "UKSL-2026-11-01",
+            "source_url": "https://www.gov.uk/government/publications/the-uk-sanctions-list",
+            "matches": [
+                {
+                    "unique_id": "TEST0001",
+                    "ofsi_id": "99999",
+                    "primary_name": "Hit Test Person",
+                    "matched_name": "Hit Test Person",
+                    "entity_type": "Individual",
+                    "regime": "Test Sanctions Regime",
+                    "score": 1.0,
+                },
+            ],
+        },
+        "adverse_media": lambda party, registered_number="": {
+            "result": "potential_match",
+            "provider": "Public Adverse Media",
+            "sources_searched": ["Companies House Disqualified Officers", "The Gazette (Personal Insolvency)", "Google News UK RSS"],
+            "hits": [
+                {
+                    "source": "Google News UK RSS",
+                    "title": "Jane Doe linked to fraud investigation (2026-11-26)",
+                    "url": "https://news.google.com/rss/articles/test-123",
+                    "date": "2026-11-26",
+                },
+                {
+                    "source": "The Gazette (Personal Insolvency)",
+                    "title": "Bankruptcy Orders · 2026-10-15: Jane Doe",
+                    "url": "https://www.thegazette.co.uk/notice/999888",
+                    "citation": "Bankruptcy Orders · Notice 2503",
+                    "date": "2026-10-15",
+                },
+            ],
+        },
+    })
+    pid = t.record_party("Jane Doe", "director", case, source="application form")["party_id"]
+    am = t.adverse_media_search(pid, case)
+    assert am["result"] == "potential_match" and len(am["evidence_items"]) == 2
+    # Agent passes only a short prose summary: structured per-source items and URLs must still be preserved
+    t.record_check_result(pid, "adverse_media", "potential_match", "adverse_media_search", "2 hits found", case)
+
+    chk = case.state["checks"][-1]
+    hit = case.state["hits_open"][-1]
+    reg = {r["item"]: r for r in t.check_register(case)["register"]}[f"{pid}/adverse_media"]
+    for container in (chk, hit, reg):
+        sources = [e["source"] for e in container["evidence_items"]]
+        assert sources == ["Google News UK RSS", "The Gazette (Personal Insolvency)"]
+        assert container["evidence_items"][0]["url"] == "https://news.google.com/rss/articles/test-123"
+        assert container["evidence_items"][1]["citation"] == "Bankruptcy Orders · Notice 2503"
+        assert "The Gazette (Personal Insolvency)" in container["sources_searched"]
+
+    # Sanctions hit preserves non-URL / official citation metadata
+    pid2 = t.record_party("Hit Test Person", "director", case, source="application form")["party_id"]
+    s = t.sanctions_screen(pid2, case)
+    t.record_check_result(pid2, "sanctions", "potential_match", "sanctions_screen", "UKSL match", case,
+                          list_version=s["list_version"])
+    s_hit = case.state["hits_open"][-1]
+    assert s_hit["evidence_items"][0]["source"] == "UK Sanctions List (FCDO/OFSI)"
+    assert "TEST0001" in s_hit["evidence_items"][0]["citation"]
+
+    # Manual check without structured items stays compatible and deterministic pack hash holds
+    t.record_check_result(pid, "kyc", "clear", "manual register", "Passport sighted", case,
+                          manual=True, performed_by="analyst-1")
+    assert "evidence_items" not in case.state["checks"][-1]
+    h1 = hashlib.sha256(json.dumps(assemble_pack(case.state.to_dict()), sort_keys=True).encode()).hexdigest()
+    h2 = hashlib.sha256(json.dumps(assemble_pack(case.state.to_dict()), sort_keys=True).encode()).hexdigest()
+    assert h1 == h2
+
+
 def test_parallel_agents_write_partitions_and_merge(case):
     _common.PARALLEL_AGENTS.update({"dd_sanctions_agent", "dd_identity_agent"})
     try:

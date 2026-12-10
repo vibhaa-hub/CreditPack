@@ -1,17 +1,13 @@
 # Spec Delta
 
-## Purpose
-
-Verifies dealer entities and connected parties against authoritative UK public data sources (Companies House, UK Sanctions List, public adverse-media notices, and public-registry credit indicators) without paid API subscriptions, degrading safely to unavailable when unconfigured or unreachable.
-
-## ADDED Requirements
+## MODIFIED Requirements
 
 ### Requirement: Live company registry lookup
 The system SHALL retrieve company profile, active directors, beneficial owners (PSCs), charges, and insolvency status from the UK Companies House Public Data API by registered number, normalising officer names to forename-first order and recording the live provider name and retrieval date.
 
 #### Scenario: Active UK company found
 - **WHEN** a lookup is performed for a valid active UK company number with a configured Companies House API key
-- **THEN** the returned record contains the official company name, status, registered address, legal form, normalised active director names, active PSC owners, and the provider `"Companies House"`
+- **THEN** the returned record contains the official company name, status, registered address, legal form, normalised active director names, active PSC owners, the provider `"Companies House"`, and a direct Companies House verification URL for that company number
 
 #### Scenario: Officer name normalised from surname-first format
 - **WHEN** Companies House returns an active director named `"SMITH, Jane Mary"`
@@ -30,7 +26,7 @@ The system SHALL screen entity and individual names against the official GOV.UK 
 
 #### Scenario: Designated target or alias matched
 - **WHEN** a screened party name matches a designated target or alias on the UK Sanctions List
-- **THEN** the screening returns `potential_match`, the official `list_version`, and matched target reference details for human disposition
+- **THEN** the screening returns `potential_match`, the official `list_version`, and structured matched target citations (including target ID, matched name, and regime) for human disposition
 
 #### Scenario: Unlisted party screened
 - **WHEN** a screened party name does not match any target or alias on the UK Sanctions List
@@ -41,7 +37,11 @@ The system SHALL search public UK risk sources — Companies House disqualified 
 
 #### Scenario: Disqualified officer or winding-up notice found
 - **WHEN** a screened individual or company appears in disqualified-officer records, *The Gazette* insolvency notices, or risk-filtered news results
-- **THEN** the search returns `potential_match` with the list of sources searched and evidence references for human analyst review
+- **THEN** the search returns `potential_match` with `sources_searched` and structured per-source hits containing the source name, headline or notice title, and clickable URL when available
+
+#### Scenario: Multi-source adverse match
+- **WHEN** a screened party matches both a Google News UK RSS risk article and a *The Gazette* insolvency notice
+- **THEN** the search returns `potential_match` with structured hits for both sources, preserving the Google News headline and URL alongside the Gazette source and notice citation
 
 #### Scenario: No public adverse findings
 - **WHEN** none of the queried public sources return an adverse hit for the party
@@ -52,7 +52,7 @@ When dealer consent is on file, the system SHALL support a zero-cost public-regi
 
 #### Scenario: Public-registry credit indicators retrieved
 - **WHEN** consent is on file, public-proxy mode is active, and Companies House data is available for the dealer
-- **THEN** the credit check returns structured public credit-health indicators (charges count, insolvency flag, overdue accounts/filings status, Gazette notice count) with provider attribution `"UK Public Registry Indicators (Companies House / The Gazette)"`
+- **THEN** the credit check returns structured public credit-health indicators (charges count, insolvency flag, overdue accounts/filings status, Gazette notice count), provider attribution `"UK Public Registry Indicators (Companies House / The Gazette)"`, and verification source references or URLs for manual review
 
 #### Scenario: Credit reference configured as manual-only
 - **WHEN** consent is on file and credit-reference mode is set to `unavailable`

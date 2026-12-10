@@ -171,11 +171,16 @@ def _format_gazette_hit(entry: dict[str, Any], source_label: str, fallback_party
     pub = str(entry.get("published") or entry.get("updated") or "")[:10]
     prefix_parts = [p for p in (cat or (f"Notice {code}" if code else ""), pub) if p]
     prefix = f"{' · '.join(prefix_parts)}: " if prefix_parts else ""
-    return {
+    item: dict[str, str] = {
         "source": source_label,
         "title": f"{prefix}{raw_title}"[:180],
         "url": _extract_notice_url(entry),
     }
+    if code or cat:
+        item["citation"] = " · ".join(p for p in (cat, f"Notice {code}" if code else "") if p)
+    if pub:
+        item["date"] = pub
+    return item
 
 
 def query_gazette_company(
@@ -347,11 +352,14 @@ def _check_news_rss(party: str, transport: httpx.BaseTransport | None) -> tuple[
         low = title.lower()
         if _party_matches_text(party, title, allow_first_last=not corporate) and any(k in low for k in RISK_KEYWORDS):
             dated_title = f"{title} ({pub_iso})" if pub_iso else title
-            hits.append({
+            hit: dict[str, str] = {
                 "source": "Google News UK RSS",
                 "title": dated_title[:180],
                 "url": link,
-            })
+            }
+            if pub_iso:
+                hit["date"] = pub_iso
+            hits.append(hit)
     return True, hits[:3]
 
 

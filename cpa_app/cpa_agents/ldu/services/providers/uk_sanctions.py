@@ -384,6 +384,7 @@ def lookup(party: str, *, transport: httpx.BaseTransport | None = None,
         "list_version": list_version,
         "matches": matches,
         "provider": PROVIDER_NAME,
+        "source_url": "https://www.gov.uk/government/publications/the-uk-sanctions-list",
     }
     if stale_cache:
         out["stale_cache"] = True

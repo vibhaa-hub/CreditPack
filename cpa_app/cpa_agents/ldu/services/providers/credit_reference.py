@@ -65,6 +65,37 @@ def lookup(registered_number: str, *, transport: httpx.BaseTransport | None = No
     else:
         risk_band = "low_public_risk"
 
+    evidence_items: list[dict[str, str]] = [
+        {
+            "source": "Companies House",
+            "title": f"Company #{company_num} charges & statutory filings",
+            "url": f"https://find-and-update.company-information.service.gov.uk/company/{company_num}/charges",
+            "citation": (
+                f"Status: {status}; charges {charges_outstanding} outstanding / {charges_total} total; "
+                f"insolvency history: {'yes' if has_insolvency else 'no'}"
+            ),
+        },
+    ]
+    if gaz_notices:
+        for n in gaz_notices:
+            item: dict[str, str] = {
+                "source": n.get("source") or f"The Gazette (Company #{company_num})",
+                "title": n.get("title") or f"Gazette notice for company #{company_num}",
+            }
+            if n.get("url"):
+                item["url"] = n["url"]
+            if n.get("citation"):
+                item["citation"] = n["citation"]
+            if n.get("date"):
+                item["date"] = n["date"]
+            evidence_items.append(item)
+    elif gaz_status == "checked":
+        evidence_items.append({
+            "source": "The Gazette",
+            "title": f"Company #{company_num} official notices (0 adverse notices)",
+            "url": f"https://www.thegazette.co.uk/company/{company_num}",
+        })
+
     record: dict[str, Any] = {
         "provider": PROVIDER_NAME,
         "basis": "public_registry_proxy",
@@ -81,6 +112,7 @@ def lookup(registered_number: str, *, transport: httpx.BaseTransport | None = No
         "gazette_insolvency_notices": gaz_count,
         "gazette_status": gaz_status,
         "as_at": date.today().isoformat(),
+        "evidence_items": evidence_items,
     }
     if gaz_notices:
         record["gazette_notices"] = gaz_notices

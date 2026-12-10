@@ -5,9 +5,90 @@ from google.adk.tools import ToolContext
 from ..rules import checks as ch
 from ..rules import parties as P
 from ..ldu.services import adapters
-from ._common import S, append, collect, need_case, policy, today
+from ._common import S, append, collect, collect_dict, need_case, policy, today, wkey
 
 RECORDABLE = ("kyc", "aml", "sanctions", "idv", "adverse_media", "fca_regulatory")
+
+
+def _normalise_evidence_items(items: list[dict] | None) -> list[dict]:
+    out: list[dict] = []
+    for raw in items or []:
+        if not isinstance(raw, dict):
+            continue
+        source = str(raw.get("source") or "").strip()
+        title = str(raw.get("title") or "").strip()
+        url = str(raw.get("url") or "").strip()
+        citation = str(raw.get("citation") or "").strip()
+        dt = str(raw.get("date") or "").strip()
+        if not (source or title or url or citation):
+            continue
+        item: dict = {"source": source or "External source", "title": title or citation or url}
+        if url:
+            item["url"] = url
+        if citation:
+            item["citation"] = citation
+        if dt:
+            item["date"] = dt
+        out.append(item)
+    return out
+
+
+def _evidence_from_adverse_media(r: dict) -> list[dict]:
+    provider = r.get("provider") or "Public Adverse Media"
+    raw = []
+    for h in r.get("hits") or []:
+        if not isinstance(h, dict):
+            continue
+        raw.append({
+            "source": h.get("source") or provider,
+            "title": h.get("title") or "",
+            "url": h.get("url") or "",
+            "citation": h.get("citation") or "",
+            "date": h.get("date") or "",
+        })
+    return _normalise_evidence_items(raw)
+
+
+def _evidence_from_sanctions(r: dict) -> list[dict]:
+    provider = r.get("provider") or "UK Sanctions List (FCDO/OFSI)"
+    list_version = r.get("list_version") or ""
+    source_url = r.get("source_url") or ""
+    raw = []
+    for m in r.get("matches") or []:
+        if not isinstance(m, dict):
+            continue
+        parts = []
+        if m.get("unique_id"):
+            parts.append(f"ID {m['unique_id']}")
+        if m.get("ofsi_id"):
+            parts.append(f"OFSI {m['ofsi_id']}")
+        if m.get("regime"):
+            parts.append(f"Regime: {m['regime']}")
+        if m.get("entity_type"):
+            parts.append(str(m["entity_type"]))
+        if m.get("matched_name") and m.get("matched_name") != m.get("primary_name"):
+            parts.append(f"Matched alias: {m['matched_name']}")
+        if m.get("score") is not None:
+            parts.append(f"Score: {m['score']}")
+        raw.append({
+            "source": m.get("source") or provider,
+            "title": m.get("primary_name") or m.get("matched_name") or m.get("name") or "Designated target",
+            "url": m.get("url") or source_url,
+            "citation": " · ".join(parts),
+            "date": list_version if list_version and list_version != "UNAVAILABLE" else "",
+        })
+    return _normalise_evidence_items(raw)
+
+
+def _cache_screening_evidence(st, tool_context: ToolContext, party_id: str, check: str,
+                              evidence_items: list[dict], sources_searched: list[str]) -> None:
+    k = wkey("_screening_evidence", tool_context)
+    cache = dict(st.get(k) or {})
+    cache[f"{party_id}:{check}"] = {
+        "evidence_items": evidence_items,
+        "sources_searched": [str(s) for s in (sources_searched or []) if s],
+    }
+    st[k] = cache
 
 
 def _party(st, party_id):
@@ -31,12 +112,18 @@ def sanctions_screen(party_id: str, tool_context: ToolContext) -> dict:
     if err:
         return err
     r = adapters.lookup("sanctions", party=_identity(p))              # external-adapters LDU
+    provider = r.get("provider", "UK Sanctions List (FCDO/OFSI)")
+    evidence_items = _evidence_from_sanctions(r)
+    sources_searched = [provider] if r.get("result") != "unavailable" else []
+    _cache_screening_evidence(st, tool_context, p["party_id"], "sanctions", evidence_items, sources_searched)
     out = {"status": "ok", "party_id": p["party_id"], "party_name": p["name"], "result": r["result"],
            "matched_on": r.get("matched_on", []), "identifiers_sent": r.get("identifiers_sent", []),
            "list_version": r.get("list_version", "UNAVAILABLE"),
-           "provider": r.get("provider", "UK Sanctions List (FCDO/OFSI)"), "date": today()}
+           "provider": provider, "date": today()}
     if r.get("matches"):
         out["matches"] = r["matches"]
+    if evidence_items:
+        out["evidence_items"] = evidence_items
     return out
 
 
@@ -51,20 +138,27 @@ def adverse_media_search(party_id: str, tool_context: ToolContext) -> dict:
     reg_num = (p.get("company_number") or "").strip()
     params = {"party": _identity(p), **({"registered_number": reg_num} if reg_num else {})}
     r = adapters.lookup("adverse_media", **params)                    # external-adapters LDU
+    sources_searched = r.get("sources_searched", [])
+    evidence_items = _evidence_from_adverse_media(r)
+    _cache_screening_evidence(st, tool_context, p["party_id"], "adverse_media", evidence_items, sources_searched)
     out = {"status": "ok", "party_id": p["party_id"], "party_name": p["name"], "result": r["result"],
            "matched_on": r.get("matched_on", []), "identifiers_sent": r.get("identifiers_sent", []),
-           "sources_searched": r.get("sources_searched", []),
+           "sources_searched": sources_searched,
            "provider": r.get("provider", "Public Adverse Media"), "date": today()}
     if reg_num:
         out["registered_number"] = reg_num
     if r.get("hits"):
         out["hits"] = r["hits"]
+    if evidence_items:
+        out["evidence_items"] = evidence_items
     return out
 
 
 def record_check_result(party_id: str, check: str, result: str, tool_used: str, evidence_ref: str,
                         tool_context: ToolContext, manual: bool = False, performed_by: str = "",
-                        scope: str = "", check_date: str = "", list_version: str = "") -> dict:
+                        scope: str = "", check_date: str = "", list_version: str = "",
+                        evidence_items: list[dict] | None = None,
+                        sources_searched: list[str] | None = None) -> dict:
     """Record one check for one party, by party_id exactly as check_register lists it (REQ-033);
     a name is refused. check: kyc | aml | sanctions | idv | adverse_media | fca_regulatory.
     For sanctions, pass the list_version sanctions_screen returned.
@@ -87,15 +181,29 @@ def record_check_result(party_id: str, check: str, result: str, tool_used: str, 
         o = ch.outcome(result)
     except ValueError as e:
         return {"status": "error", "message": str(e)}
+    cached = {} if manual else (collect_dict(st, "_screening_evidence").get(f"{p['party_id']}:{check}") or {})
+    norm_items = _normalise_evidence_items(evidence_items) if evidence_items is not None else _normalise_evidence_items(cached.get("evidence_items"))
+    norm_sources = ([str(s) for s in sources_searched if s]
+                    if sources_searched is not None
+                    else [str(s) for s in (cached.get("sources_searched") or []) if s])
     rec = dict(party_id=p["party_id"], party_name=p["name"], check=check, result=o["outcome"], tool_used=tool_used,
                evidence_ref=evidence_ref, manual=bool(manual), performed_by=performed_by or tool_context.agent_name,
                scope=scope, date=check_date or today(), list_version=list_version or None)
+    if norm_items:
+        rec["evidence_items"] = norm_items
+    if norm_sources:
+        rec["sources_searched"] = norm_sources
     if manual and (missing := ch.validate_manual({**rec, "performed_by": performed_by})):
         return {"status": "error", "message": "; ".join(missing)}
     append(st, "checks", rec, tool_context)
     if o["opens_hit"]:
-        append(st, "hits_open", dict(party_id=p["party_id"], party_name=p["name"], check=check, result=o["outcome"],
-                                     evidence_ref=evidence_ref), tool_context)
+        hit_rec = dict(party_id=p["party_id"], party_name=p["name"], check=check, result=o["outcome"],
+                       evidence_ref=evidence_ref)
+        if norm_items:
+            hit_rec["evidence_items"] = norm_items
+        if norm_sources:
+            hit_rec["sources_searched"] = norm_sources
+        append(st, "hits_open", hit_rec, tool_context)
     # a halting outcome halts the case through its open hit (rules.checks.halted), not a shared flag
     return {"status": "ok", "party_id": p["party_id"], "dt3_action": o["action"], "case_effect": o["case_effect"],
             "hit_opened": o["opens_hit"]}

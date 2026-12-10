@@ -8,14 +8,20 @@ export type CaseSummary = {
 };
 export type QueueItem = Waiting & { sid: string; case_id: string | null; dealer: string; stage: string };
 export type Gap = { rule: string; result: string; reason: string; action: string; item?: string };
+export type EvidenceItem = {
+  source: string; title: string; url?: string | null; citation?: string | null; date?: string | null;
+};
 export type RegisterLine = {
   party_id: string; party: string; item: string; role: string; check: string; marker: string; status: string;
   reason: string | null; manual?: boolean; tool_used?: string | null; list_version?: string | null;
   evidence_ref?: string | null; check_date?: string | null;
+  evidence_items?: EvidenceItem[]; sources_searched?: string[];
 };
 /** A party to the case. party_id is the identity; the name is for display (namesakes share it). */
-export type Party = { party_id: string; name: string; roles: string[]; individual: boolean; pct?: number | null;
-  dob?: string; nationality?: string; address?: string; ch_officer_id?: string; company_number?: string; source?: string };
+export type Party = {
+  party_id: string; name: string; roles: string[]; individual: boolean; pct?: number | null;
+  dob?: string; nationality?: string; address?: string; ch_officer_id?: string; company_number?: string; source?: string
+};
 export type Gate = {
   result: "PASS" | "ADVISORY" | "BLOCK"; deciding_rule: string; gaps: Gap[]; advisories: Gap[];
   completeness: { display: string; value: number | null }; mandatory_items: { complete: number; applicable: number };

@@ -338,6 +338,11 @@ def test_adverse_media_and_credit_reference_providers(monkeypatch):
     )
     cr_adv = credit_reference.lookup("05984855", transport=adverse_proxy_tr)
     assert cr_adv["record"]["risk_band"] == "adverse_public_notice" and cr_adv["record"]["gazette_insolvency_notices"] == 1
+    assert any(e["source"] == "Companies House" and "/company/05984855/charges" in e["url"]
+               for e in cr_adv["record"]["evidence_items"])
+    assert any("The Gazette" in e["source"] and "2948343" in e.get("url", "")
+               for e in cr_adv["record"]["evidence_items"])
+    assert companies_house.lookup("05984855", transport=_ch_transport())["record"]["verification_url"].endswith("/company/05984855")
 
     assert credit_reference.lookup("99999999", transport=proxy_tr)["record"] is None
     monkeypatch.setenv("CPA_CREDIT_REFERENCE_MODE", "unavailable")

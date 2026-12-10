@@ -147,8 +147,9 @@ def companies_house_lookup(registered_number: str, tool_context: ToolContext) ->
     reason = res.get("reason")
     if not rec:
         if reason == "not_found":
+            search_url = f"https://find-and-update.company-information.service.gov.uk/search?q={registered_number}"
             st["registry_record"] = {"registered_number": registered_number, "status": "not_found",
-                                     "retrieved": today(), "provider": provider}
+                                     "retrieved": today(), "provider": provider, "verification_url": search_url}
             st["registry_discrepancies"] = _not_found_discrepancies(st, registered_number, provider)
             return {
                 "status": "not_found",

@@ -1,17 +1,19 @@
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Chip, FormControlLabel, Grid2 as Grid,
-  LinearProgress, List, ListItem, ListItemText, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead,
+  LinearProgress, Link, List, ListItem, ListItemText, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead,
   TableRow, TextField, Typography } from "@mui/material";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import ErrorIcon from "@mui/icons-material/Error";
+import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import { api, fmtMoney, label, type CaseDetail, type Party } from "../api";
 import { useAct } from "../hooks";
 import { useNotify } from "../notify";
 import ActionDialog from "./ActionDialog";
 import { Empty, KV, Section } from "./bits";
+import { EvidenceSources, isSafeHttpUrl } from "./EvidenceSources";
 
 type P = { d: CaseDetail };
 const statusColor = (s: string) => (s === "complete" ? "success" : s === "hold" || s === "halted" ? "error" : "warning");
@@ -120,6 +122,13 @@ export function EvidenceTab({ d }: P) {
               {st.registry_record?.status === "not_found" && (
                 <Alert severity="error">
                   Company <b>{st.registry_record.registered_number}</b> was <b>NOT FOUND</b> on {st.registry_record.provider ?? "Companies House"} ({st.registry_record.retrieved}). A blocking registry discrepancy has been raised for the case owner.
+                  {isSafeHttpUrl(st.registry_record.verification_url) && (
+                    <Box sx={{ mt: 0.5 }}>
+                      <Link href={st.registry_record.verification_url} target="_blank" rel="noopener noreferrer" underline="hover" variant="caption" sx={{ display: "inline-flex", alignItems: "center", gap: 0.4 }}>
+                        Verify on Companies House <OpenInNewIcon sx={{ fontSize: 12 }} />
+                      </Link>
+                    </Box>
+                  )}
                 </Alert>
               )}
               {st.registry_record?.status === "unavailable" && (
@@ -134,6 +143,11 @@ export function EvidenceTab({ d }: P) {
                     <Chip size="small" label={`#${st.registry_record.entity.registered_number}`} variant="outlined" />
                     <Chip size="small" color={st.registry_record.status === "active" ? "success" : "error"} label={String(st.registry_record.status ?? "unknown")} />
                     {st.registry_record.entity.legal_form && <Chip size="small" label={String(st.registry_record.entity.legal_form)} variant="outlined" />}
+                    {isSafeHttpUrl(st.registry_record.verification_url) && (
+                      <Link href={st.registry_record.verification_url} target="_blank" rel="noopener noreferrer" underline="hover" variant="caption" sx={{ display: "inline-flex", alignItems: "center", gap: 0.4 }}>
+                        Verify on Companies House <OpenInNewIcon sx={{ fontSize: 12 }} />
+                      </Link>
+                    )}
                   </Stack>
                   {st.registry_record.entity.registered_address && (
                     <Typography variant="caption" color="text.secondary" display="block">Registered office: {st.registry_record.entity.registered_address}</Typography>
@@ -169,6 +183,7 @@ export function EvidenceTab({ d }: P) {
                   <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
                     Accounts overdue: {st.credit_reference.accounts_overdue ? "YES" : "no"} · Confirmation statement overdue: {st.credit_reference.confirmation_statement_overdue ? "YES" : "no"} · Outstanding charges: {st.credit_reference.charges_outstanding ?? "—"} · Retrieved: {st.credit_reference.retrieved ?? st.credit_reference.as_at}
                   </Typography>
+                  <EvidenceSources items={st.credit_reference.evidence_items} compact />
                 </Box>
               )}
             </Stack>
@@ -227,7 +242,16 @@ export function EvidenceTab({ d }: P) {
                     <ActionDialog button="Resolve" title="Resolve registry discrepancy" submitLabel="Resolve" variant="outlined"
                       fields={[{ name: "resolution", label: "How it was resolved", required: true, multiline: true }]}
                       onSubmit={(v) => act.mutateAsync({ action: "resolve_discrepancy", body: { ...v, idx: i, _prereq: d.prereq[`disc:${i}`] } })}>
-                      <Alert severity="info">{x.field}: supplied “{x.supplied ?? "—"}”, registry “{x.registry ?? "—"}” ({x.issue})</Alert>
+                      <Alert severity="info">
+                        {x.field}: supplied “{x.supplied ?? "—"}”, registry “{x.registry ?? "—"}” ({x.issue})
+                        {isSafeHttpUrl(st.registry_record?.verification_url) && (
+                          <Box sx={{ mt: 0.5 }}>
+                            <Link href={st.registry_record.verification_url} target="_blank" rel="noopener noreferrer" underline="hover" variant="caption" sx={{ display: "inline-flex", alignItems: "center", gap: 0.4 }}>
+                              Verify on {st.registry_record.provider ?? "Companies House"} <OpenInNewIcon sx={{ fontSize: 12 }} />
+                            </Link>
+                          </Box>
+                        )}
+                      </Alert>
                     </ActionDialog>) : <Denied reason={p.resolve_discrepancy?.reason} />}
               </Box>))}</Stack>)}
         </Section>
@@ -282,11 +306,17 @@ export function ChecksTab({ d }: P) {
                   </TableCell>
                   <TableCell>
                     {c.reason && <Typography variant="caption" display="block">{c.reason}</Typography>}
-                    {(c.tool_used || c.evidence_ref) && (
+                    {c.tool_used && (
                       <Typography variant="caption" color="text.secondary" display="block">
-                        {c.tool_used ? String(c.tool_used) : ""}{c.evidence_ref ? ` — ${String(c.evidence_ref)}` : ""}
+                        <b>{String(c.tool_used)}</b>{c.check_date ? ` · ${String(c.check_date)}` : ""}
                       </Typography>
                     )}
+                    <EvidenceSources
+                      items={c.evidence_items}
+                      sourcesSearched={c.sources_searched}
+                      fallbackText={c.evidence_ref ? String(c.evidence_ref) : null}
+                      compact
+                    />
                   </TableCell></TableRow>))}</TableBody>
             </Table></TableContainer>)}
         </Section>
@@ -300,10 +330,18 @@ export function ChecksTab({ d }: P) {
                   fields={[{ name: "disposition", label: "Disposition", options: ["false positive", "true match"] },
                            { name: "rationale", label: "Rationale", required: true, multiline: true }]}
                   onSubmit={(v) => act.mutateAsync({ action: "disposition_hit", body: { ...v, idx: i, _prereq: d.prereq[`hit:${i}`] } })}>
-                  <Alert severity="warning">{h.result} for <b>{partyLabel(h)}</b> ({h.check}). {identifiers(d.parties.find((q) => q.party_id === h.party_id)) || "No identifiers on file."} Evidence: {h.evidence_ref ?? "—"}.
-                    A true match halts the case and is escalated; do not tell the dealer (LR-02).</Alert>
+                  <Alert severity="warning">
+                    {h.result} for <b>{partyLabel(h)}</b> ({h.check}). {identifiers(d.parties.find((q) => q.party_id === h.party_id)) || "No identifiers on file."}
+                    {" "}A true match halts the case and is escalated; do not tell the dealer (LR-02).
+                  </Alert>
+                  <Box sx={{ border: 1, borderColor: "divider", borderRadius: 1.5, p: 1.25 }}>
+                    <Typography variant="caption" fontWeight={600} display="block">Verification sources &amp; evidence</Typography>
+                    <EvidenceSources items={h.evidence_items} sourcesSearched={h.sources_searched} fallbackText={h.evidence_ref ?? "—"} />
+                  </Box>
                 </ActionDialog>)}>
-                <b>{h.result}</b> — {partyLabel(h)} / {h.check}</Alert>))}</Stack>)}
+                <Typography variant="body2"><b>{h.result}</b> — {partyLabel(h)} / {h.check}</Typography>
+                <EvidenceSources items={h.evidence_items} sourcesSearched={h.sources_searched} fallbackText={h.evidence_ref} compact />
+              </Alert>))}</Stack>)}
           {(st.hit_dispositions ?? []).map((x: any, i: number) => (
             <Typography key={i} variant="caption" display="block" sx={{ mt: 1 }}>{partyLabel(x)}/{x.check}: <b>{x.disposition}</b> by {x.by} — {x.rationale}</Typography>))}
         </Section>
@@ -387,6 +425,12 @@ export function AnalysisTab({ d }: P) {
                       fields={[{ name: "explanation", label: "Why the figures differ, or why they are acceptable", required: true, multiline: true }]}
                       onSubmit={(v) => act.mutateAsync({ action: "explain_difference", body: { ...v, key: r.key, _prereq: d.prereq[`rec:${r.key}`] } })}>
                       <Alert severity="warning">{r.description}. {r.action}. If the figures are wrong, correct them and run preparation again instead.</Alert>
+                      <Box sx={{ border: 1, borderColor: "divider", borderRadius: 1.5, p: 1 }}>
+                        <Typography variant="caption" fontWeight={600} display="block" sx={{ mb: 0.5 }}>Captured figures &amp; source citations</Typography>
+                        <Table size="small"><TableBody>{r.values.map((v, vi) => (
+                          <TableRow key={vi}><TableCell>{v.label}</TableCell><TableCell align="right" sx={{ fontVariantNumeric: "tabular-nums" }}>{fmtVal(v.value)}</TableCell>
+                            <TableCell><Typography variant="caption" color="text.secondary">{v.source ?? "—"}</Typography></TableCell></TableRow>))}</TableBody></Table>
+                      </Box>
                     </ActionDialog></Box>) : <Denied reason={p.explain_difference?.reason} />)}
               </Box>))}</Stack>)}
         </Section>

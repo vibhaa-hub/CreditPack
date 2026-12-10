@@ -19,7 +19,7 @@ Three codebase constraints shape how live providers must be added without breaki
 **Non-Goals:**
 - Paid commercial bureau integrations (Experian/Equifax B2B APIs) or paid screening platforms (World-Check, Dow Jones, ComplyAdvantage).
 - Enabling `fca_regulatory` checks (`policy.yaml` intentionally keeps `fca_regulatory_scope: null` under `OQ-01`, which existing tests enforce).
-- Changing agent prompts/skills, the workflow graph, LDU manifest structure, database schema, or React UI components.
+- Changing agent prompts/skills, the workflow graph, LDU manifest structure, database schema, or overall workbench tab layout (UI changes are scoped strictly to rendering structured verification sources, clickable links, and citations inside existing tabs and human-gate dialogs).
 
 ## Decisions
 
@@ -48,7 +48,7 @@ The standalone OFSI Consolidated List was merged into the single GOV.UK **UK San
 1. **Companies House Disqualified Officers** (`/search/disqualified-officers?q={party}`, when `COMPANIES_HOUSE_API_KEY` is set) — catches legally disqualified directors.
 2. **The Gazette** (`https://www.thegazette.co.uk/all-notices/notice/data.json?text={party}` / Atom feed) — catches official UK winding-up petitions, liquidations, and administrations.
 3. **Google News RSS** (`https://news.google.com/rss/search?q="{party}"+(fraud+OR+"money+laundering"+OR+insolvency+OR+sanctions+OR+conviction)&hl=en-GB&gl=GB&ceid=GB:en`) — catches public adverse press mentioning the exact party name alongside financial-crime/insolvency terms.
-- Any hit across the reachable sources returns `result: "potential_match"`, `sources_searched: [...]`, and `hits: [{"source": ..., "title": ..., "url": ...}]` (formatted into `evidence_ref` by `tools/diligence.py` so the Financial Crime Analyst sees the exact link/title in the **Checks** tab). If *every* source errors/times out, returns `result: "unavailable"`.
+- Any hit across the reachable sources returns `result: "potential_match"`, `sources_searched: [...]`, and `hits: [{"source": ..., "title": ..., "url": ...}]` (preserved as structured `evidence_items` on both the check record and open hit by `tools/diligence.py` — see D8 — so the Financial Crime Analyst sees clickable URLs for Google News headlines and clear source/citation details for Gazette and Disqualified Officers hits in the **Checks** tab). If *every* source errors/times out, returns `result: "unavailable"`.
 
 ### D5. Zero-cost Public Registry Credit Check (`public_proxy` default)
 Because Experian and Equifax require paid commercial contracts:
@@ -66,6 +66,24 @@ Because Experian and Equifax require paid commercial contracts:
 ### D7. Sample cases: keep fictional demos + add `03-vertu-motors-live-demo`
 - Keep `samples/01-acme-motors-increase` and `samples/02-brightway-cars-new-dealer` untouched.
 - Add `samples/03-vertu-motors-live-demo` referencing real active UK motor retail group **Vertu Motors plc** (`05984855`) with clearly marked illustrative request/financial documents and consent on file, so users with a free `COMPANIES_HOUSE_API_KEY` can test live registry, UK Sanctions List, adverse media, and public credit indicators in one click from **New case**.
+
+### D8. Structured verification evidence, clickable URLs, and source citations across human-gate UI
+Today `record_check_result` only persists a plain-text `evidence_ref: str`, so LLM agents summarise adapter `hits`/`matches` into prose (e.g., `"3 hit URLs..."`) and discard the actual URLs and per-source breakdown. Reviewers across roles need immediate access to verifiable sources without hunting externally:
+- **Structured evidence schema (pure JSON, SHA-256 deterministic):**
+  - Each verification evidence item uses `{ "source": str, "title": str, "url"?: str, "citation"?: str, "date"?: str }`.
+  - `tools/diligence.py` caches the latest structured screening output (`hits`/`matches` + `sources_searched`) per `(party_id, check)` in session state (or tool-side lookup cache) and automatically attaches `evidence_items` and `sources_searched` onto both the recorded `checks` entry and any opened `hits_open` entry when `record_check_result` is called — even if the calling agent only supplies a summary `evidence_ref` string. Explicit `evidence_items` passed to `record_check_result` are also accepted.
+  - `rules/checks.py` (`register_status`) projects `evidence_items` and `sources_searched` onto each `check_register` line alongside `evidence_ref`, `tool_used`, `list_version`, and `check_date`.
+  - `providers/companies_house.py`, `providers/credit_reference.py`, and `providers/uk_sanctions.py` include authoritative verification references/URLs (`https://find-and-update.company-information.service.gov.uk/company/{number}`, Gazette company/notice URLs, GOV.UK UK Sanctions List target `unique_id` / `ofsi_id` + list URL) alongside their existing fields.
+- **Shared frontend renderer (`EvidenceSources` component in `workbench/frontend/src/components/`):**
+  - Groups or clearly labels items by `source`:
+    - **Web/news hits (e.g., Google News UK RSS):** renders the source badge, headline (`title`), publication date if present, and a **clickable external link** (`target="_blank" rel="noopener noreferrer"`, restricted strictly to `http://` or `https://` schemes).
+    - **Official registries, notices, and non-URL captured evidence (e.g., *The Gazette*, Companies House Disqualified Officers, UK Sanctions List, or internal document citations):** clearly names the `source` and displays its structured citation (`title` / `citation` / reference ID / date), plus a clickable verification link whenever a direct URL is available.
+    - **Multi-source matches (e.g., Google News + *The Gazette*):** displays every contributing source and its respective items distinctly, plus a compact `Sources searched` line so the reviewer knows the full scope checked.
+  - **Applied across reviewer roles:**
+    - *Financial Crime Analyst* (**Checks** tab — Check register, Hits awaiting disposition, Disposition dialog).
+    - *Account Manager / Case Owner* (**Evidence** tab — External registry card, Registry discrepancies & resolve dialog, Public credit indicators).
+    - *Other manual verifiers* (**Analysis** reconciliation explanations and other human-gate dialogs that show evidence): display structured source citations/links whenever present.
+  - **Backward compatibility:** When `evidence_items` is absent (legacy cases or plain manual checks), the UI renders `evidence_ref` cleanly as before.
 
 ## Risks / Trade-offs
 

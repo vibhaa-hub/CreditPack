@@ -188,13 +188,15 @@ def lookup(registered_number: str, *, transport: httpx.BaseTransport | None = No
     insolvency_cases = insolvency_payload.get("cases") or []
     has_insolvency = bool(profile.get("has_insolvency_history") or insolvency_cases)
 
+    company_num = profile.get("company_number") or num
     record: dict[str, Any] = {
         "entity": {
             "name": profile.get("company_name"),
-            "registered_number": profile.get("company_number") or num,
+            "registered_number": company_num,
             "registered_address": _format_address(profile.get("registered_office_address") or {}),
             "legal_form": _map_legal_form(profile.get("type")),
         },
+        "verification_url": f"https://find-and-update.company-information.service.gov.uk/company/{company_num}",
         "directors": directors,
         "officers": officers,
         "shareholders": shareholders,
