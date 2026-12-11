@@ -1,8 +1,10 @@
 import { useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Chip, FormControlLabel, Grid2 as Grid,
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Chip, FormControlLabel, Grid2 as Grid,
   LinearProgress, Link, List, ListItem, ListItemText, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead,
-  TableRow, TextField, Typography } from "@mui/material";
+  TableRow, TextField, Typography
+} from "@mui/material";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import ErrorIcon from "@mui/icons-material/Error";
@@ -67,8 +69,8 @@ export function GateTab({ d }: P) {
           <Section title="Authorised exception" sub="BR-E04: named approver and reason">
             <ActionDialog button="Record an exception" title="Authorised exception" submitLabel="Record exception" variant="outlined"
               fields={[{ name: "rule", label: "Rule (e.g. R2 or R6)", required: true },
-                       { name: "item", label: "Item exactly as shown (e.g. Acme Motors Ltd/kyc)", required: true },
-                       { name: "reason", label: "Reason", required: true, multiline: true }]}
+              { name: "item", label: "Item exactly as shown (e.g. Acme Motors Ltd/kyc)", required: true },
+              { name: "reason", label: "Reason", required: true, multiline: true }]}
               onSubmit={(v) => act.mutateAsync({ action: "authorise_exception", body: v })} />
           </Section>)}
       </Grid>
@@ -227,9 +229,11 @@ export function EvidenceTab({ d }: P) {
                   {x.resolved_by ? <Typography variant="caption" color="success.main">{x.outcome === "merge" ? "Merged" : "Different people"} — {x.resolved_by}: {x.reason}</Typography>
                     : p.resolve_duplicate_party?.allowed ? (
                       <ActionDialog button="Resolve" title={`Possible duplicate: ${x.party_ids.join(" / ")}`} submitLabel="Record decision" variant="outlined"
-                        fields={[{ name: "outcome", label: "Decision", options: [{ value: "distinct", label: "Different people: keep both" },
-                                                                                  { value: "merge", label: "Same person: merge into the lower ID" }] },
-                                 { name: "reason", label: "Reason (evidence relied on)", required: true, multiline: true }]}
+                        fields={[{
+                          name: "outcome", label: "Decision", options: [{ value: "distinct", label: "Different people: keep both" },
+                          { value: "merge", label: "Same person: merge into the lower ID" }]
+                        },
+                        { name: "reason", label: "Reason (evidence relied on)", required: true, multiline: true }]}
                         onSubmit={(v) => act.mutateAsync({ action: "resolve_duplicate_party", body: { ...v, idx: i, _prereq: d.prereq[`dup:${i}`] } })}>
                         {both.map((q, n) => q && (
                           <Alert key={n} severity="info"><b>{q.name} ({q.party_id})</b> — {q.roles.join(", ")}. {identifiers(q) || "No identifiers."}
@@ -243,7 +247,7 @@ export function EvidenceTab({ d }: P) {
         <Section title="Registry discrepancies"
           sub={st.registry_record?.status === "not_found" ? `Company NOT FOUND on ${st.registry_record.provider ?? "Companies House"} (${st.registry_record.retrieved})`
             : st.registry_record?.status === "unavailable" ? `${st.registry_record.provider ?? "Companies House"} unavailable (${st.registry_record.retrieved})`
-            : st.registry_record?.retrieved ? `${st.registry_record.provider ?? "Companies House"} record retrieved ${st.registry_record.retrieved}` : undefined}>
+              : st.registry_record?.retrieved ? `${st.registry_record.provider ?? "Companies House"} record retrieved ${st.registry_record.retrieved}` : undefined}>
           {(st.registry_discrepancies ?? []).length === 0 ? (
             st.registry_record?.status === "unavailable"
               ? <Alert severity="warning">Registry comparison could not run because the registry lookup was unavailable.</Alert>
@@ -300,7 +304,7 @@ function partyLabel(x: any): string { return `${x.party_name ?? x.party ?? "?"} 
 function identifiers(q?: Party): string {
   if (!q) return "";
   return [q.dob && `born ${q.dob}`, q.nationality, q.ch_officer_id && `officer ${q.ch_officer_id}`,
-          q.company_number && `company ${q.company_number}`].filter(Boolean).join(" · ");
+  q.company_number && `company ${q.company_number}`].filter(Boolean).join(" · ");
 }
 
 // ---------------------------------------------------------------- Checks
@@ -345,7 +349,7 @@ export function ChecksTab({ d }: P) {
               <Alert key={i} severity="error" action={p.disposition_hit?.allowed && (
                 <ActionDialog button="Disposition" title={`Disposition: ${partyLabel(h)} / ${h.check}`} submitLabel="Record disposition" color="error"
                   fields={[{ name: "disposition", label: "Disposition", options: ["false positive", "true match"] },
-                           { name: "rationale", label: "Rationale", required: true, multiline: true }]}
+                  { name: "rationale", label: "Rationale", required: true, multiline: true }]}
                   onSubmit={(v) => act.mutateAsync({ action: "disposition_hit", body: { ...v, idx: i, _prereq: d.prereq[`hit:${i}`] } })}>
                   <Alert severity="warning">
                     {h.result} for <b>{partyLabel(h)}</b> ({h.check}). {identifiers(d.parties.find((q) => q.party_id === h.party_id)) || "No identifiers on file."}
@@ -364,22 +368,24 @@ export function ChecksTab({ d }: P) {
         </Section>
         <Section title="Customer Risk Assessment">
           {st.cra_recorded_by ? (<Stack spacing={0.5}><Typography color="success.main"><CheckCircleIcon fontSize="small" sx={{ verticalAlign: "middle", mr: 0.5 }} />
-              {st.cra?.outcome} — recorded by {st.cra_recorded_by}</Typography>{st.cra && <Typography variant="body2">{st.cra.basis}</Typography>}</Stack>)
+            {st.cra?.outcome} — recorded by {st.cra_recorded_by}</Typography>{st.cra && <Typography variant="body2">{st.cra.basis}</Typography>}</Stack>)
             : p.record_cra?.allowed ? (
               <ActionDialog button="Record CRA" title="Customer Risk Assessment" submitLabel="Record CRA"
                 fields={[{ name: "outcome", label: "Outcome", options: ["low", "medium", "high"] }, { name: "basis", label: "Basis", required: true, multiline: true }]}
                 onSubmit={(v) => act.mutateAsync({ action: "record_cra", body: v })} />)
-            : <Empty>Awaiting the assessor.</Empty>}
+              : <Empty>Awaiting the assessor.</Empty>}
         </Section>
         {p.record_manual_check?.allowed && (
           <Section title="Manual check" sub="REQ-035 / REQ-092: evidence is mandatory">
             <ActionDialog button="Record a manual check" title="Record a manual check" submitLabel="Record" variant="outlined"
-              fields={[{ name: "party_id", label: "Party", required: true,
-                         options: d.parties.map((q) => ({ value: q.party_id, label: `${q.name} (${q.party_id})` })) },
-                       { name: "check", label: "Check", options: ["kyc", "aml", "sanctions", "idv", "adverse_media"] },
-                       { name: "result", label: "Result", options: ["clear", "potential_match", "unavailable", "idv_failed"] },
-                       { name: "tool_used", label: "Source or tool used", required: true },
-                       { name: "evidence_ref", label: "Evidence reference", required: true }]}
+              fields={[{
+                name: "party_id", label: "Party", required: true,
+                options: d.parties.map((q) => ({ value: q.party_id, label: `${q.name} (${q.party_id})` }))
+              },
+              { name: "check", label: "Check", options: ["kyc", "aml", "sanctions", "idv", "adverse_media"] },
+              { name: "result", label: "Result", options: ["clear", "potential_match", "unavailable", "idv_failed"] },
+              { name: "tool_used", label: "Source or tool used", required: true },
+              { name: "evidence_ref", label: "Evidence reference", required: true }]}
               onSubmit={(v) => act.mutateAsync({ action: "record_manual_check", body: v })} />
           </Section>)}
       </Grid>
@@ -389,8 +395,10 @@ export function ChecksTab({ d }: P) {
 
 // ---------------------------------------------------------------- Analysis
 const fmtVal = (v: number | string) => (typeof v === "number" ? fmtMoney(v) : v);
-const BASIS: Record<string, string> = { audited: "audited", unaudited_accounts: "unaudited accounts", management: "management accounts",
-  dealer_stated: "dealer-stated" };
+const BASIS: Record<string, string> = {
+  audited: "audited", unaudited_accounts: "unaudited accounts", management: "management accounts",
+  dealer_stated: "dealer-stated"
+};
 
 export function AnalysisTab({ d }: P) {
   const st = d.state, act = useAct(d.sid), p = d.permissions;
@@ -558,14 +566,14 @@ export function RequestTab({ d }: P) {
         <Section title="Pricing and terms authorisation" sub="Pricing authority only, never the preparer (BR-E02)">
           {st.pricing_authorised_by ? <Alert severity="success">Authorised by {st.pricing_authorised_by}</Alert>
             : !lr ? <Empty>Waiting for the lending request.</Empty>
-            : p.authorise_pricing?.allowed ? (
-              <ActionDialog button="Authorise pricing and terms" title="Authorise pricing and terms" submitLabel="Authorise"
-                onSubmit={() => act.mutateAsync({ action: "authorise_pricing", body: { _prereq: d.prereq.pricing } })}>
-                <Alert severity="info">You are authorising the request as proposed by <b>{lr.preparer}</b>.</Alert>
-                <KV rows={[["Facility", lr.facility_type], ["Amount", fmtMoney(lr.amount)], ["Terms", lr.terms], ["Pricing", lr.pricing],
+              : p.authorise_pricing?.allowed ? (
+                <ActionDialog button="Authorise pricing and terms" title="Authorise pricing and terms" submitLabel="Authorise"
+                  onSubmit={() => act.mutateAsync({ action: "authorise_pricing", body: { _prereq: d.prereq.pricing } })}>
+                  <Alert severity="info">You are authorising the request as proposed by <b>{lr.preparer}</b>.</Alert>
+                  <KV rows={[["Facility", lr.facility_type], ["Amount", fmtMoney(lr.amount)], ["Terms", lr.terms], ["Pricing", lr.pricing],
                   ["Utilisation", st.measures_detail?.utilisation_pct?.display], ["Security cover", st.measures_detail?.security_cover_x?.display]]} />
-              </ActionDialog>)
-            : <><Empty>Awaiting the pricing authority.</Empty><Denied reason={p.authorise_pricing?.reason} /></>}
+                </ActionDialog>)
+                : <><Empty>Awaiting the pricing authority.</Empty><Denied reason={p.authorise_pricing?.reason} /></>}
         </Section>
       </Grid>
     </Grid>
@@ -582,20 +590,20 @@ export function SubmissionTab({ d }: P) {
           <Alert severity="success">Submitted {st.submitted.date} by {st.submitted.by} — pack version {st.submitted.pack_version},
             fingerprint <code>{st.submitted.sha256.slice(0, 16)}…</code><br /><Typography variant="caption">{st.submitted.receipt}</Typography></Alert>)
           : st.submission_authorised_by ? <Alert severity="info">Authorised by {st.submission_authorised_by}. Use <b>Run submission</b> above to transmit.</Alert>
-          : !g ? <Empty>Run preparation first.</Empty> : (
-            <Stack spacing={1.5}>
-              <Stack direction="row" spacing={1} alignItems="center">
-                {g.submission_may_be_authorised ? <CheckCircleIcon color="success" /> : <ErrorIcon color="error" />}
-                <Typography>Gate <b>{g.result}</b>, completeness {g.completeness.display}{g.gaps.length ? ` — ${g.gaps.length} blocking gap(s) on the Gate tab` : ""}</Typography>
-              </Stack>
-              {p.authorise_submission?.allowed ? (
-                <Box><ActionDialog button="Authorise submission" title="Authorise submission to Credit" submitLabel="Authorise submission"
-                  disabled={!g.submission_may_be_authorised}
-                  onSubmit={() => act.mutateAsync({ action: "authorise_submission", body: { _prereq: d.prereq.submission } })}>
-                  <Alert severity="info">Gate {g.result} · completeness {g.completeness.display} · {Object.keys(st.sections ?? {}).length} accepted sections.
-                    The pack will be stored as an unalterable version when transmitted.</Alert>
-                </ActionDialog></Box>) : <Denied reason={p.authorise_submission?.reason} />}
-            </Stack>)}
+            : !g ? <Empty>Run preparation first.</Empty> : (
+              <Stack spacing={1.5}>
+                <Stack direction="row" spacing={1} alignItems="center">
+                  {g.submission_may_be_authorised ? <CheckCircleIcon color="success" /> : <ErrorIcon color="error" />}
+                  <Typography>Gate <b>{g.result}</b>, completeness {g.completeness.display}{g.gaps.length ? ` — ${g.gaps.length} blocking gap(s) on the Gate tab` : ""}</Typography>
+                </Stack>
+                {p.authorise_submission?.allowed ? (
+                  <Box><ActionDialog button="Authorise submission" title="Authorise submission to Credit" submitLabel="Authorise submission"
+                    disabled={!g.submission_may_be_authorised}
+                    onSubmit={() => act.mutateAsync({ action: "authorise_submission", body: { _prereq: d.prereq.submission } })}>
+                    <Alert severity="info">Gate {g.result} · completeness {g.completeness.display} · {Object.keys(st.sections ?? {}).length} accepted sections.
+                      The pack will be stored as an unalterable version when transmitted.</Alert>
+                  </ActionDialog></Box>) : <Denied reason={p.authorise_submission?.reason} />}
+              </Stack>)}
       </Section>
       <Section title="Pack versions" sub="Immutable once written (REQ-064)">
         {d.packs.length === 0 ? <Empty>None yet.</Empty> : (
@@ -632,14 +640,14 @@ export function CreditTab({ d }: P) {
       <Grid size={{ xs: 12, md: 5 }}>
         <Section title="Credit outcome" sub="Recorded only by a Credit Underwriter, from Credit's own assessment">
           {st.credit_outcome ? (<Stack spacing={1}>
-              <Alert severity={st.credit_outcome === "declined" ? "error" : "success"}><b>{st.credit_outcome}</b> — {st.outcome_recorded_by}, {st.outcome_date}{typeof st.credit_reference === "string" && st.credit_reference ? `, ref ${st.credit_reference}` : ""}</Alert>
-              {(st.conditions ?? []).map((c: string, i: number) => <Typography key={i} variant="body2">Condition: {c}</Typography>)}</Stack>)
+            <Alert severity={st.credit_outcome === "declined" ? "error" : "success"}><b>{st.credit_outcome}</b> — {st.outcome_recorded_by}, {st.outcome_date}{typeof st.credit_reference === "string" && st.credit_reference ? `, ref ${st.credit_reference}` : ""}</Alert>
+            {(st.conditions ?? []).map((c: string, i: number) => <Typography key={i} variant="body2">Condition: {c}</Typography>)}</Stack>)
             : p.record_outcome?.allowed && st.submitted ? (
               <ActionDialog button="Record outcome" title="Record Credit outcome" submitLabel="Record outcome"
                 fields={[{ name: "outcome", label: "Outcome", options: ["approved", "approved with conditions", "declined", "referred"] },
-                         { name: "reference", label: "Credit reference" }, { name: "conditions", label: "Conditions (one per line)", multiline: true }]}
+                { name: "reference", label: "Credit reference" }, { name: "conditions", label: "Conditions (one per line)", multiline: true }]}
                 onSubmit={(v) => act.mutateAsync({ action: "record_outcome", body: v })} />)
-            : <Empty>{st.submitted ? "Awaiting Credit." : "Not submitted yet."}</Empty>}
+              : <Empty>{st.submitted ? "Awaiting Credit." : "Not submitted yet."}</Empty>}
         </Section>
       </Grid>
     </Grid>
@@ -691,7 +699,7 @@ export function HandoffsTab({ d }: P) {
                     <ActionDialog button="Mark satisfied" title={`Condition: ${c.condition}`} submitLabel="Mark satisfied" variant="outlined"
                       fields={[{ name: "evidence", label: "Evidence", required: true }]}
                       onSubmit={(v) => act.mutateAsync({ action: "update_handoff", body: { ...v, kind: "condition", idx: i } })} />)
-                  : <Chip size="small" label="open" />}
+                    : <Chip size="small" label="open" />}
               </Stack>))}</Stack>)}
           {st.next_review && <Alert severity="info" sx={{ mt: 2 }}>Next review due <b>{st.next_review.due}</b> ({st.next_review.cadence_months}-month cadence)</Alert>}
         </Section>
@@ -701,26 +709,4 @@ export function HandoffsTab({ d }: P) {
 }
 
 // ---------------------------------------------------------------- Audit
-export function AuditTab({ d }: P) {
-  const q = useQuery({ queryKey: ["audit", d.sid], queryFn: () => api.audit(d.sid) });
-  const [filter, setFilter] = useState("");
-  const rows = (q.data?.events ?? []).filter((e) =>
-    `${e.actor} ${e.action} ${e.tool ?? ""} ${JSON.stringify(e.detail ?? {})}`.toLowerCase().includes(filter.toLowerCase()));
-  return (
-    <Section title="Audit trail" sub="Append-only and hash-chained; the database refuses edits and deletes"
-      action={q.data && <Chip color={q.data.chain.ok ? "success" : "error"} label={`${q.data.chain.events} events · chain ${q.data.chain.ok ? "intact" : `BROKEN at #${q.data.chain.broken_at}`}`} />}>
-      {q.isLoading && <LinearProgress />}
-      <TextField size="small" placeholder="Filter by person, agent, action or tool" value={filter} onChange={(e) => setFilter(e.target.value)} sx={{ mb: 1.5, width: { xs: "100%", sm: 380 } }} />
-      <TableContainer sx={{ maxHeight: 620 }}><Table size="small" stickyHeader>
-        <TableHead><TableRow><TableCell>#</TableCell><TableCell>When (UTC)</TableCell><TableCell>Who</TableCell><TableCell>What</TableCell></TableRow></TableHead>
-        <TableBody>{rows.map((e, i) => (
-          <TableRow key={i} hover><TableCell>{e.seq}</TableCell><TableCell sx={{ whiteSpace: "nowrap" }}>{e.at.slice(0, 19).replace("T", " ")}</TableCell>
-            <TableCell><Chip size="small" variant="outlined" color={e.actor_type === "human" ? "primary" : "default"} label={e.actor_type} sx={{ mr: 1 }} />{e.actor}</TableCell>
-            <TableCell>{e.action}{e.tool ? ` · ${e.tool}` : ""}{e.result_status ? ` → ${e.result_status}` : ""}
-              {typeof e.detail?.label === "string" && <Typography component="span" variant="body2" color="text.secondary"> — {e.detail.label as string}</Typography>}
-              {typeof e.detail?.reason === "string" && <Typography component="span" variant="body2" color="error"> — {e.detail.reason as string}</Typography>}</TableCell>
-          </TableRow>))}</TableBody>
-      </Table></TableContainer>
-    </Section>
-  );
-}
+export { default as AuditTab } from "./AuditTab";

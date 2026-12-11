@@ -53,7 +53,8 @@ export type ReconItem = {
 };
 export type AuditEvent = {
   seq: number; at: string; actor_type: string; actor: string; action: string; tool: string | null;
-  result_status: string | null; detail: Record<string, unknown> | null
+  args?: Record<string, unknown> | null;
+  result_status: string | null; detail: Record<string, unknown> | null;
 };
 
 export type Sample = { name: string; title: string; summary: string; documents: string[]; expect: string[] };
