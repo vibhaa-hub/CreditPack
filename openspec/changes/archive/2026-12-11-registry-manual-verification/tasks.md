@@ -58,20 +58,13 @@
   - what to do when Companies House is unavailable;
   - Record consent;
   - discrepancy resolutions carry over.
-- [ ] 6.3 Update the architecture doc (Claude Doc):
-  - section 7 gate table: the R1 rows;
-  - section 7 credit reference / registry paragraph: `registry_verification`;
+- [x] 6.3 Update the architecture doc (Claude Doc):
+  - section 7.3 gate table: the R1 and R6 rows;
+  - section 7: a "Registry verification" paragraph after "Credit reference result" (`registry_verification`);
   - roles table: both actions;
   - Agent and tool reference tab: `compare_with_registry`.
 
-  The workflow diagrams are unchanged.
-
-  **Not done:** the Claude Docs connector was disconnected when this change was archived (2026-12-11). Apply these edits when it is available:
-  - Section 7.3 gate table, R1 row: append "; the registry lookup was unavailable and no manual registry verification is on file; a manual registry verification recorded differences found (clears under an authorised exception on item `registry/manual_verification`)".
-  - Section 7 "Credit reference result" paragraph: add "When the Companies House lookup is unavailable, the Onboarding Analyst records `registry_verification` (basis manual_verification, source, check date, outcome, details, evidence document with SHA-256, recorder) with Record registry verification. It is kept apart from `registry_record`, which every lookup rewrites; R6 ages it from its check date; a live record supersedes it."
-  - Section 7.3 R6 row: add "a manual registry verification past the registry validity period".
-  - Roles table: new rows "Record a registry verification (registry lookup unavailable; REQ-092)" → Onboarding Analyst, and "Record consent to searches (REQ-012)" → Account Manager, Wholesale Manager.
-  - Agent and tool reference tab, `compare_with_registry`: add "keeps the resolution of a discrepancy identical on party ID, field, supplied value, registry value and issue; a changed or new one starts unresolved (also for the company-not-found discrepancy)".
+  The workflow diagrams are unchanged. Applied 2026-12-11, after archive (the Claude Docs connector was disconnected when the change was archived).
 - [x] 6.4 Run the full test suite.
 
 ## Workflow follow-up
