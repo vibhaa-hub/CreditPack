@@ -1,6 +1,10 @@
 # Governed policy parameters (BR-G05). Owned by the policy owner, versioned, never fixed in code.
 # A value of null means NOT CONFIGURED: rules report it as a configuration gap and never guess.
 # Bump `version` on every change; gate results record the version they were evaluated under.
+# Changes go through review like code (a second person approves). Check before saving:
+#   python -m cpa_agents.rules.check_policy cpa_agents/policy.yaml
+# The file is read on every evaluation, so a saved change applies to the next one without a restart.
+# A file that fails the check stops the services starting and makes evaluations fail, never guess.
 version: "0.2-unset"
 owner: "TBC (Credit policy / Financial Crime Compliance)"
 

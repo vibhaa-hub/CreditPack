@@ -296,6 +296,20 @@ tolerances, recency window, escalation criteria, FCA check scope, the order of t
 statement bases and the reconciliation date window. All except the proposed
 `financial_basis_precedence` are unset (`null` = NOT CONFIGURED) until the policy owner sets them.
 Bump `version` on every change; gate results record it.
+The file is read on every evaluation, so a change applies to the next one without a restart.
+`CPA_POLICY_FILE` points at another file (the Docker stack mounts this one read-only at
+`/config/policy.yaml`). Every value is checked when it is read: a misspelt key, a wrong type or a
+missing `version` stops the services starting, and fails an evaluation rather than being guessed.
+Check a change before saving it: `python -m cpa_agents.rules.check_policy cpa_agents/policy.yaml`.
+Treat a policy change like code: a second person reviews it.
+
+**What a change needs.**
+
+| Change | Single process (`start.ps1`) | Docker stack |
+|---|---|---|
+| `policy.yaml` | nothing: the next evaluation uses it | nothing: the next evaluation uses it |
+| `.env` or other environment values | restart `start.ps1` | `docker compose up -d` (no rebuild) |
+| code, rules logic, skills, `manifest.yaml` | restart `start.ps1` | `docker compose up -d --build` |
 
 **Runs.** `CPA_LDU_MODE` is `inprocess` (default, `start.ps1`) or `distributed` (the Docker
 stack). `CPA_RUN_HEARTBEAT_TIMEOUT` (60 s) marks a run interrupted when its orchestrator stops;

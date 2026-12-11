@@ -313,6 +313,8 @@ def main(argv=None) -> int:
         return 0
     from .limits import check_overrides
     check_overrides(m)
+    from ..rules.policy import load_policy
+    log.info("policy version %s", load_policy().version)   # a bad policy file stops start-up, not a case
     app = build_app(args.name, m, llm=llm_from_env())
     import uvicorn
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")

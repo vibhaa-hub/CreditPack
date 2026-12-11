@@ -4,6 +4,12 @@
 #   docker compose up -d --build          # then open http://127.0.0.1:8001
 #   docker compose up -d --scale narrative=2 --scale due-diligence=2
 #
+# Changing configuration:
+#   policy (cpa_agents/policy.yaml)  mounted read-only and read on every evaluation: edit, check with
+#                                    `python -m cpa_agents.rules.check_policy`, save. No restart, no rebuild.
+#   .env / environment values        `docker compose up -d` (recreates the containers, no rebuild)
+#   code, skills, LDU manifest       `docker compose up -d --build` (a release)
+#
 # Model keys come from .env in this folder (MISTRAL_API_KEY / GOOGLE_API_KEY, CPA_MODEL), as for
 # start.ps1. This stack has its own database and bucket: it does not touch the cpa-postgres
 # container that start.ps1 uses. The passwords below are development defaults for a stack whose
@@ -14,8 +20,13 @@ x-ldu: &ldu
   build: .
   image: cpa-app:dev
   restart: unless-stopped
+  volumes: &policy_mount
+    # the reviewed policy file from this folder. On Linux, edit it in place: an editor that saves
+    # by replacing the file leaves the container on the old copy until `docker compose restart`
+    - ./cpa_agents/policy.yaml:/config/policy.yaml:ro
   environment: &env
     CPA_LDU_MODE: distributed
+    CPA_POLICY_FILE: /config/policy.yaml
     DATABASE_URL: postgresql://postgres:${CPA_COMPOSE_PG_PASSWORD:-cpa-dev-only}@postgres:5432/cpa
     CPA_FILE_STORE: s3
     CPA_S3_BUCKET: cpa-uploads
@@ -91,6 +102,7 @@ services:
     <<: *ldu
     command: ["run", "external-adapters"]
     volumes:
+      - ./cpa_agents/policy.yaml:/config/policy.yaml:ro
       - ./cpa_agents/.adk/cache:/app/cpa_agents/.adk/cache
 
   # ---- worker LDU ----

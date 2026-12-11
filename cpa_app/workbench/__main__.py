@@ -14,6 +14,8 @@ def main():
     a = ap.parse_args()
     if a.model:
         os.environ["CPA_MODEL"] = a.model
+    from cpa_agents.rules.policy import load_policy
+    load_policy()                       # a bad policy file stops start-up, not a case
     import uvicorn
     from .app import create_app
     uvicorn.run(create_app(), host=a.host, port=a.port)
