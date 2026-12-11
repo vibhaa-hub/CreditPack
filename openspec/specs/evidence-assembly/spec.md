@@ -61,11 +61,11 @@ A meeting or call note SHALL require an author and a discussion date. An informa
 - **THEN** no new request is created and the response says it was already requested
 
 ### Requirement: Registry comparison
-The system SHALL retrieve the Companies House record with its authentic provider attribution and retrieval date, compare the supplied entity details, active directors and PSC/shareholder names with that record, and reconcile supplied ownership to 100% within the policy tolerance. A supplied person SHALL be linked to a registry officer only by officer ID, or by name plus date of birth; the registry record SHALL carry each active director's officer ID and date of birth (year and month) where Companies House publishes them. Each discrepancy SHALL be stored as unresolved, naming the party ID where there is one. Only the case owner SHALL resolve one, as a human decision.
+The system SHALL retrieve the Companies House record with its provider and date, compare supplied entity details, active directors and PSC/shareholders (normalising dates of birth at `YYYY-MM` precision), and reconcile supplied ownership to 100% within policy tolerance. Confirmed links require officer/PSC ID or exact normalised name plus `YYYY-MM` DOB; misspelled, shortened, name-only, or ambiguous names SHALL be stored as unresolved discrepancies with candidate records for an Onboarding Analyst to resolve.
 
 #### Scenario: Director missing from registry
 - **WHEN** the dealer lists a director who is absent from the registry record
-- **THEN** a discrepancy is stored with `resolved_by` empty, and the gate treats it as blocking
+- **THEN** a discrepancy is stored with `resolved_by` empty and `name_resolved: false` on that party, and the gate treats it as blocking
 
 #### Scenario: Unknown registered number
 - **WHEN** the registry has no record for the number
@@ -76,16 +76,20 @@ The system SHALL retrieve the Companies House record with its authentic provider
 - **THEN** its provider is recorded from the adapter response (such as `"Companies House"`) with the retrieval date, without a hardcoded `"STUB"` suffix
 
 #### Scenario: Linked by date of birth
-- **WHEN** supplied director `P-1` "A. Director" born 1975-06 matches the registry officer "A. Director" born 1975-06
-- **THEN** no discrepancy is stored, and `P-1` records that officer's ID
+- **WHEN** supplied director `P-1` "A. Director" born 1975-06-14 matches the registry officer "A. Director" born 1975-06
+- **THEN** no discrepancy is stored, `P-1` records that officer's ID, and `P-1` is marked `name_resolved: true`
+
+#### Scenario: Misspelled or shortened name paired as potential match
+- **WHEN** supplied director `P-1` "Robbert Forester" (or "Robert Forrester") is compared against Companies House active director "Robert Thomas Forrester"
+- **THEN** a potential-match discrepancy is stored for `P-1` carrying the candidate Companies House record ("Robert Thomas Forrester", officer ID, date of birth, nationality), and `P-1` stays `name_resolved: false` until resolved
 
 #### Scenario: Name-only match
 - **WHEN** supplied director `P-1` "A. Director" has no date of birth, and one registry officer has that name
-- **THEN** a discrepancy "identity matched on name only" is stored for `P-1`, for the case owner to confirm
+- **THEN** a discrepancy "identity matched on name only" is stored for `P-1` with that candidate officer record, and `P-1` stays `name_resolved: false` for the Onboarding Analyst to confirm
 
 #### Scenario: Two officers share the name
 - **WHEN** the registry lists two officers named "John Smith" and supplied party `P-1` "John Smith" has no date of birth or officer ID
-- **THEN** a discrepancy "ambiguous: 2 registry officers share this name" is stored for `P-1`
+- **THEN** a discrepancy "ambiguous: 2 registry officers share this name" is stored for `P-1` with both candidate officer records
 
 ### Requirement: Credit reference needs consent
 A credit-reference check SHALL NOT be performed unless a consent information item is on file. When consent is present, the check SHALL record the retrieved provider, retrieval date, and result (either commercial bureau data or public-registry credit indicators when configured). A missing or unconfigured result SHALL be reported as unavailable, with a manual alternative required.
@@ -97,3 +101,21 @@ A credit-reference check SHALL NOT be performed unless a consent information ite
 #### Scenario: Consent present and credit indicators returned
 - **WHEN** a consent item is on file and the credit-reference adapter returns a record
 - **THEN** the result is stored on the case with its authentic provider attribution and retrieval date
+
+### Requirement: Discrepancy resolutions survive reruns
+When the registry comparison runs again, a discrepancy identical to a resolved one SHALL keep its resolution. Identical means the same party ID, field, supplied value, registry value and issue. A changed or new discrepancy SHALL start unresolved. This SHALL hold for the "company not found" discrepancy too.
+
+#### Scenario: Unchanged discrepancy
+- **WHEN** the Onboarding Analyst resolved "director A. Director not on registry" for `P-1`, and preparation runs again with the same supplied and registry data
+- **THEN** the discrepancy is still resolved, by the same person with the same resolution
+
+#### Scenario: Changed discrepancy
+- **WHEN** a resolved discrepancy for `P-1` reappears with a different registry value after a rerun
+- **THEN** it is unresolved and the gate blocks on it again
+
+### Requirement: Unavailable registry asks for a manual verification
+When the registry lookup is unavailable, the lookup SHALL say that the Onboarding Analyst must record a manual registry verification with evidence, and agents SHALL be able to read that verification once it is recorded.
+
+#### Scenario: Lookup unavailable
+- **WHEN** the Companies House lookup returns unavailable
+- **THEN** the response names the manual registry verification as the way forward

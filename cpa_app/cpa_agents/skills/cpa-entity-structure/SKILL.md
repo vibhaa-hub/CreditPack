@@ -18,7 +18,8 @@ Compare what the dealer told us with the registry, show every difference, and gi
 - Conflicting ownership data always escalates to the case owner (Arch 3.2).
 - **A name never identifies a party.** Two people can share a name in Companies House, bureau and screening data. Every party has a party ID (`P-0` is the dealer entity, created automatically and never recorded with `record_party`; `P-1`, `P-2`, … are assigned by `record_party`), and every later step refers to the party by that ID.
 - **Record what the dealer supplied, never what the registry says.** Party details (name, date of birth, nationality, address, company number) come from the request and the dealer's documents. Never copy a name spelling, date of birth or any other detail from the Companies House record onto a party: the comparison exists to check the dealer's data against the registry, and copied data makes it check itself. The officer ID is set by `compare_with_registry` when the dealer's data matches.
-- Registry data is retained only within provider terms (BR-E05). If the registry is unavailable, record that and use a manual alternative with evidence (REQ-092).
+- Registry data is retained only within provider terms (BR-E05). If the registry is unavailable, report it: the Onboarding Analyst records a manual registry verification with evidence (REQ-092), and the gate blocks until then. When `registry_verification` is on file, report its source, date and outcome; never record one yourself.
+- On a rerun, `compare_with_registry` keeps the resolution of a discrepancy that is unchanged (same party, field, both values and issue). A changed or new one comes back unresolved: report it as open.
 
 ## Tools
 - `list_case_documents`, `document_outline`, `read_pages`, `read_table`: inspect attached application forms or structure documents to extract dealer-supplied directors, shareholders and UBOs

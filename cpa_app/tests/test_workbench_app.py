@@ -1,6 +1,7 @@
 """Workbench JSON API with the scripted agent mesh: sign-in, cases, documents, background runs,
 every human gate with role and prerequisite checks, Credit, handoffs, queue and audit."""
 import hashlib
+import json
 import time
 
 import pytest
@@ -166,8 +167,11 @@ def test_full_case_through_every_role(app):
     qid = detail(am, sid)["queries"][0]["id"]
     r = act(am, sid, "resolve_query", query_id=qid, resolution="commentary added", pack_changed=True)
     assert "pack version 2" in r.json()["message"]
+    cr_before = detail(am, sid)["state"].get("credit_reference")
     assert act(uw, sid, "record_outcome", outcome="approved with conditions", reference="CR-1",
                conditions="stock audit before first drawdown").json()["ok"]
+    after = detail(am, sid)["state"]
+    assert after["credit_decision_reference"] == "CR-1" and after.get("credit_reference") == cr_before
     assert am.post(f"/api/cases/{sid}/run/post_approval").json()["ok"]
     wait_run(am, sid)
     ops = login(app, "ops1")
@@ -265,7 +269,8 @@ WRONG_ROLE = {"disposition_hit": "jsmith", "record_cra": "jsmith", "record_manua
               "resolve_discrepancy": "fc7", "review_section": "pc2", "authorise_pricing": "jsmith",
               "authorise_exception": "jsmith", "authorise_submission": "fc7", "add_note": "ops1",
               "raise_query": "jsmith", "record_outcome": "jsmith", "resolve_query": "uw3", "update_handoff": "jsmith",
-              "explain_difference": "fc7", "resolve_duplicate_party": "fc7"}
+              "explain_difference": "fc7", "resolve_duplicate_party": "fc7",
+              "record_credit_report": "fc7", "record_registry_verification": "jsmith", "record_consent": "ob4"}
 
 
 @pytest.mark.parametrize("action,who", list(WRONG_ROLE.items()))
@@ -291,6 +296,70 @@ def test_manual_check_exception_and_note(app):
     assert act(login(app, "jsmith"), sid, "add_note", text="Call with dealer", participants="A. Director").json()["ok"]
     st = detail(ob, sid)["state"]
     assert st["checks"][0]["party_id"] == "P-0" and st["checks"][0]["manual"] and st["exceptions"][0]["approved_by"].startswith("Analyst Seven") and st["notes"]
+
+
+def test_record_credit_report_from_an_uploaded_document(app):
+    am = login(app, "jsmith")
+    sid = open_case(am, files=[("files", ("experian_report.pdf", b"%PDF-1.4 fake", "application/pdf"))], run=False)
+    doc = detail(am, sid)["state"]["documents"][0]
+    base = dict(doc_id=doc["doc_id"], provider="Experian", report_date="2026-11-30", result="Score 82, low risk")
+    assert "missing result" in act(am, sid, "record_credit_report", **{**base, "result": ""}).json()["error"]
+    assert "upload the credit report" in act(am, sid, "record_credit_report", **{**base, "doc_id": "doc-x"}).json()["error"]
+    assert "YYYY-MM-DD" in act(am, sid, "record_credit_report", **{**base, "report_date": "30/11/2026"}).json()["error"]
+    assert "future" in act(am, sid, "record_credit_report", **{**base, "report_date": "2999-01-01"}).json()["error"]
+    assert "needs the role" in act(login(app, "uw3"), sid, "record_credit_report", **base).json()["error"]
+    assert act(am, sid, "record_credit_report", **base).json()["ok"]
+    cr = detail(am, sid)["state"]["credit_reference"]
+    assert cr["basis"] == "manual_report" and cr["as_at"] == "2026-11-30" and cr["provider"] == "Experian"
+    assert cr["document"] == {k: doc[k] for k in ("doc_id", "filename", "sha256")}
+    assert cr["recorded_by"].startswith("Jane Smith")
+    assert any(e["action"] == "human_decision" or "credit report recorded" in str(e.get("detail"))
+               for e in get_store().events(sid))
+
+
+def _case_with_doc(app, name="ch_extract.pdf"):
+    am = login(app, "jsmith")
+    sid = open_case(am, files=[("files", (name, b"%PDF-1.4 fake", "application/pdf"))], run=False)
+    return am, sid, detail(am, sid)["state"]["documents"][0]
+
+
+def test_record_registry_verification(app):
+    am, sid, doc = _case_with_doc(app)
+    ob = login(app, "ob4")
+    base = dict(doc_id=doc["doc_id"], source="Companies House web service", checked_date="2026-12-01",
+                outcome="matches supplied details", details="name, number, status, 2 directors, 1 PSC checked")
+    assert "missing details" in act(ob, sid, "record_registry_verification", **{**base, "details": ""}).json()["error"]
+    assert "outcome must be one of" in act(ob, sid, "record_registry_verification", **{**base, "outcome": "ok"}).json()["error"]
+    assert "upload the registry evidence" in act(ob, sid, "record_registry_verification",
+                                                 **{**base, "doc_id": "doc-x"}).json()["error"]
+    assert "future" in act(ob, sid, "record_registry_verification", **{**base, "checked_date": "2999-01-01"}).json()["error"]
+    assert act(ob, sid, "record_registry_verification", **base).json()["ok"]
+    rv = detail(ob, sid)["state"]["registry_verification"]
+    assert rv["basis"] == "manual_verification" and rv["as_at"] == "2026-12-01" and rv["outcome"] == base["outcome"]
+    assert rv["document"]["sha256"] == doc["sha256"] and rv["recorded_by"].startswith("Onboarding Four")
+    assert any("registry verification recorded" in str(e.get("detail")) or e["action"] == "human_decision"
+               for e in get_store().events(sid))
+
+
+def test_record_consent_adds_one_item(app):
+    am, sid, doc = _case_with_doc(app, "application_form.pdf")
+    assert "missing consent_date" in act(am, sid, "record_consent", doc_id=doc["doc_id"]).json()["error"]
+    assert act(am, sid, "record_consent", doc_id=doc["doc_id"], consent_date="2026-11-03").json()["ok"]
+    items = detail(am, sid)["state"]["info_items"]
+    consent = [i for i in items if i["info_class"] == "consent"]
+    assert len(consent) == 1 and consent[0]["source"] == "application_form.pdf" and consent[0]["doc_id"] == doc["doc_id"]
+
+
+def test_consent_after_a_run_duplicates_nothing(app):
+    am = login(app, "jsmith")
+    sid = open_case(am, files=[("files", ("form.pdf", b"%PDF-1.4 fake", "application/pdf"))])
+    wait_run(am, sid)
+    st = detail(am, sid)["state"]
+    before = [json.dumps(i, sort_keys=True) for i in st.get("info_items") or []]
+    assert act(am, sid, "record_consent", doc_id=st["documents"][0]["doc_id"], consent_date="2026-11-03").json()["ok"]
+    after = [json.dumps(i, sort_keys=True) for i in detail(am, sid)["state"]["info_items"]]
+    assert after[:len(before)] == before and len(after) == len(before) + 1
+    assert all(after.count(x) == before.count(x) for x in before)
 
 
 def test_queue_shows_each_role_its_own_items(app):

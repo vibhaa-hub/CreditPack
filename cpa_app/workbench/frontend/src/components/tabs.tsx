@@ -107,7 +107,16 @@ export function EvidenceTab({ d }: P) {
         </Section>
       </Grid>
       <Grid size={12}>
-        <Section title="Information items" sub="Every item with its source and date (REQ-015)">
+        <Section title="Information items" sub="Every item with its source and date (REQ-015)"
+          action={p.record_consent?.allowed && (st.documents ?? []).length > 0 && (
+            <ActionDialog button="Record consent" title="Record consent to searches" submitLabel="Record" variant="outlined"
+              fields={[{ name: "doc_id", label: "Document holding the consent", required: true,
+                         options: [...(st.documents ?? [])].reverse().map((x: any) => ({ value: x.doc_id, label: `${x.filename} (${x.uploaded_at})` })) },
+                       { name: "consent_date", label: "Date consent was given (YYYY-MM-DD)", required: true },
+                       { name: "value", label: "What was consented to (optional)" }]}
+              onSubmit={(v) => act.mutateAsync({ action: "record_consent", body: v })}>
+              <Typography variant="body2" color="text.secondary">REQ-012: a credit search needs the dealer's consent on file.</Typography>
+            </ActionDialog>)}>
           <TableContainer><Table size="small">
             <TableHead><TableRow><TableCell>Class</TableCell><TableCell>Value</TableCell><TableCell>Source</TableCell><TableCell>As at</TableCell><TableCell>Confidence</TableCell></TableRow></TableHead>
             <TableBody>{(st.info_items ?? []).map((i: any, n: number) => (
@@ -118,8 +127,23 @@ export function EvidenceTab({ d }: P) {
         </Section>
       </Grid>
       <Grid size={12}>
-        <Section title="External registry & public credit indicators"
-          sub={st.registry_record?.retrieved ? `Checked ${st.registry_record.retrieved} via ${st.registry_record.provider ?? "Companies House"}` : "Populated when preparation agents query external-adapters"}>
+        <Section title="External registry & credit reference"
+          sub={st.registry_record?.retrieved ? `Checked ${st.registry_record.retrieved} via ${st.registry_record.provider ?? "Companies House"}` : "Populated when preparation agents query external-adapters"}
+          action={p.record_credit_report?.allowed && (
+            (st.documents ?? []).length === 0 ? <Typography variant="caption" color="text.secondary">Upload the credit report to record it</Typography> : (
+            <ActionDialog button="Record credit report" title="Record a credit report" submitLabel="Record" variant="outlined"
+              fields={[{ name: "doc_id", label: "Report document", required: true,
+                         options: [...(st.documents ?? [])].reverse().map((x: any) => ({ value: x.doc_id, label: `${x.filename} (${x.uploaded_at})` })) },
+                       { name: "provider", label: "Provider (e.g. Experian, Equifax)", required: true },
+                       { name: "report_date", label: "Report date (YYYY-MM-DD)", required: true },
+                       { name: "result", label: "Result (score, band, key findings)", required: true, multiline: true },
+                       { name: "note", label: "Note (optional)" }]}
+              onSubmit={(v) => act.mutateAsync({ action: "record_credit_report", body: v })}>
+              <Typography variant="body2" color="text.secondary">
+                REQ-092: use when no credit reference lookup is available, or to use a bureau report instead of the public-registry indicators.
+                The report's own date decides whether it is still current. Upload the report under Documents first.
+              </Typography>
+            </ActionDialog>))}>
           {!st.registry_record && !(typeof st.credit_reference === "object" && st.credit_reference) ? <Empty>Not queried yet.</Empty> : (
             <Stack spacing={1.5}>
               {st.registry_record?.status === "not_found" && (
@@ -134,10 +158,39 @@ export function EvidenceTab({ d }: P) {
                   )}
                 </Alert>
               )}
-              {st.registry_record?.status === "unavailable" && (
-                <Alert severity="warning">
-                  {st.registry_record.provider ?? "Companies House"} lookup was <b>unavailable</b> ({st.registry_record.retrieved}) — manual verification with evidence is required (REQ-092).
+              {st.registry_record?.status === "unavailable" && !st.registry_verification && (
+                <Alert severity="warning" action={p.record_registry_verification?.allowed && (
+                  (st.documents ?? []).length === 0 ? undefined : (
+                  <ActionDialog button="Record registry verification" title="Record a manual registry verification" submitLabel="Record" variant="outlined"
+                    fields={[{ name: "doc_id", label: "Evidence document (e.g. Companies House extract)", required: true,
+                               options: [...(st.documents ?? [])].reverse().map((x: any) => ({ value: x.doc_id, label: `${x.filename} (${x.uploaded_at})` })) },
+                             { name: "source", label: "Source (e.g. Companies House web service)", required: true },
+                             { name: "checked_date", label: "Date checked (YYYY-MM-DD)", required: true, initial: new Date().toISOString().slice(0, 10) },
+                             { name: "outcome", label: "Outcome", options: ["matches supplied details", "differences found"] },
+                             { name: "details", label: "What was checked (name, number, status, directors, shareholders) and any differences", required: true, multiline: true }]}
+                    onSubmit={(v) => act.mutateAsync({ action: "record_registry_verification", body: v })}>
+                    <Typography variant="body2" color="text.secondary">
+                      REQ-092: the registry lookup was unavailable. Check the register another way, upload the evidence under Documents, and record what you checked.
+                      "differences found" keeps the case blocked until they are resolved or an exception is authorised.
+                    </Typography>
+                  </ActionDialog>))}>
+                  {st.registry_record.provider ?? "Companies House"} lookup was <b>unavailable</b> ({st.registry_record.retrieved}) — the Onboarding Analyst must record a manual registry verification with evidence (REQ-092).
+                  {(st.documents ?? []).length === 0 && " Upload the evidence under Documents first."}
                 </Alert>
+              )}
+              {st.registry_verification && (
+                <Box sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
+                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                    <Typography variant="body2" fontWeight={600}>Manual registry verification:</Typography>
+                    <Typography variant="caption" color="text.secondary">{st.registry_verification.source}, checked {st.registry_verification.as_at}</Typography>
+                    <Chip size="small" color={st.registry_verification.outcome === "differences found" ? "warning" : "success"} label={st.registry_verification.outcome} />
+                    {st.registry_record?.status !== "unavailable" && <Chip size="small" variant="outlined" label="superseded by the live record" />}
+                  </Stack>
+                  <Typography variant="body2" sx={{ mt: 0.5, whiteSpace: "pre-wrap" }}>{st.registry_verification.details}</Typography>
+                  <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+                    Evidence: {st.registry_verification.document?.filename} · recorded by {st.registry_verification.recorded_by} on {st.registry_verification.recorded_on}
+                  </Typography>
+                </Box>
               )}
               {st.registry_record?.entity && (
                 <Box sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
@@ -173,7 +226,21 @@ export function EvidenceTab({ d }: P) {
                   )}
                 </Box>
               )}
-              {typeof st.credit_reference === "object" && st.credit_reference !== null && (
+              {typeof st.credit_reference === "object" && st.credit_reference?.basis === "manual_report" && (
+                <Box sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
+                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                    <Typography variant="body2" fontWeight={600}>Credit report:</Typography>
+                    <Typography variant="caption" color="text.secondary">{st.credit_reference.provider}, dated {st.credit_reference.as_at}</Typography>
+                    <Chip size="small" variant="outlined" label="recorded manually" />
+                  </Stack>
+                  <Typography variant="body2" sx={{ mt: 0.5, whiteSpace: "pre-wrap" }}>{st.credit_reference.result}</Typography>
+                  {st.credit_reference.note && <Typography variant="caption" display="block">{st.credit_reference.note}</Typography>}
+                  <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+                    Report: {st.credit_reference.document?.filename} · recorded by {st.credit_reference.recorded_by} on {st.credit_reference.retrieved}
+                  </Typography>
+                </Box>
+              )}
+              {typeof st.credit_reference === "object" && st.credit_reference !== null && st.credit_reference.basis !== "manual_report" && (
                 <Box sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
                   <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
                     <Typography variant="body2" fontWeight={600}>Credit check:</Typography>
@@ -640,7 +707,7 @@ export function CreditTab({ d }: P) {
       <Grid size={{ xs: 12, md: 5 }}>
         <Section title="Credit outcome" sub="Recorded only by a Credit Underwriter, from Credit's own assessment">
           {st.credit_outcome ? (<Stack spacing={1}>
-            <Alert severity={st.credit_outcome === "declined" ? "error" : "success"}><b>{st.credit_outcome}</b> — {st.outcome_recorded_by}, {st.outcome_date}{typeof st.credit_reference === "string" && st.credit_reference ? `, ref ${st.credit_reference}` : ""}</Alert>
+            <Alert severity={st.credit_outcome === "declined" ? "error" : "success"}><b>{st.credit_outcome}</b> — {st.outcome_recorded_by}, {st.outcome_date}{st.credit_decision_reference ? `, ref ${st.credit_decision_reference}` : ""}</Alert>
             {(st.conditions ?? []).map((c: string, i: number) => <Typography key={i} variant="body2">Condition: {c}</Typography>)}</Stack>)
             : p.record_outcome?.allowed && st.submitted ? (
               <ActionDialog button="Record outcome" title="Record Credit outcome" submitLabel="Record outcome"

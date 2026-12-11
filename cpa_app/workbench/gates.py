@@ -65,6 +65,31 @@ def prerequisites(action: str, st: dict, **kw) -> dict:
     return {}
 
 
+REGISTRY_OUTCOMES = ("matches supplied details", "differences found")
+
+
+def _missing(f: dict, *keys) -> str:
+    return ", ".join(k for k in keys if not (f.get(k) or "").strip())
+
+
+def _doc_ref(doc: dict) -> dict:
+    return {k: doc.get(k) for k in ("doc_id", "filename", "sha256")}
+
+
+def _document_and_date(st: dict, f: dict, date_key: str, what: str, label: str):
+    """The case document named by doc_id, and a YYYY-MM-DD date that is not in the future: (doc, iso, problem)."""
+    doc = next((d for d in st.get("documents") or [] if d.get("doc_id") == f["doc_id"]), None)
+    if doc is None:
+        return None, None, f"choose one of this case's documents - upload {what} first"
+    try:
+        d = date.fromisoformat(f[date_key].strip())
+    except ValueError:
+        return None, None, f"{label} must be YYYY-MM-DD"
+    if d > date.today():
+        return None, None, f"the {label} cannot be in the future"
+    return doc, d.isoformat(), None
+
+
 class Gates:
     def __init__(self, sessions):
         self.sessions = sessions
@@ -153,6 +178,64 @@ class Gates:
                                                                      check=f["check"], result=o["outcome"])]
         await self._decide(sid, user, role, delta, f"manual {f['check']} for {P.label(p)}: {o['outcome']}")
         return True, "check recorded"
+
+    async def _record_credit_report(self, sid, user, role, st, f):
+        """REQ-092: a credit report the case owner uploaded (Experian, Equifax or another source) becomes the
+        case's credit reference result, linked to the stored file. Its age counts from the report's own date."""
+        need = _missing(f, "doc_id", "provider", "report_date", "result")
+        if need:
+            return False, f"missing {need} (REQ-092: a manual credit result needs its report)"
+        doc, report_date, problem = _document_and_date(st, f, "report_date", "the credit report", "report date")
+        if problem:
+            return False, problem
+        provider, result = f["provider"].strip(), f["result"].strip()
+        who = actor(user, role)
+        rec = {"basis": "manual_report", "provider": provider, "as_at": report_date,
+               "retrieved": date.today().isoformat(), "result": result,
+               "note": (f.get("note") or "").strip() or None,
+               "document": _doc_ref(doc), "recorded_by": who,
+               "evidence_items": [{"source": provider, "title": doc.get("filename") or f["doc_id"],
+                                   "citation": result, "date": report_date}]}
+        await self._decide(sid, user, role, {"credit_reference": rec},
+                           f"credit report recorded: {provider} dated {report_date} ({doc.get('filename')})")
+        return True, "credit report recorded"
+
+    async def _record_registry_verification(self, sid, user, role, st, f):
+        """REQ-092: the registry lookup was unavailable, so the Onboarding Analyst checks the register another way
+        and records it with evidence. Kept apart from registry_record, which every lookup rewrites."""
+        need = _missing(f, "doc_id", "source", "checked_date", "outcome", "details")
+        if need:
+            return False, f"missing {need} (REQ-092: a manual registry verification needs its evidence)"
+        if f["outcome"] not in REGISTRY_OUTCOMES:
+            return False, f"outcome must be one of: {', '.join(REGISTRY_OUTCOMES)}"
+        doc, checked, problem = _document_and_date(st, f, "checked_date", "the registry evidence", "checked date")
+        if problem:
+            return False, problem
+        rec = {"basis": "manual_verification", "source": f["source"].strip(), "as_at": checked,
+               "outcome": f["outcome"], "details": f["details"].strip(), "document": _doc_ref(doc),
+               "recorded_by": actor(user, role), "recorded_on": date.today().isoformat()}
+        await self._decide(sid, user, role, {"registry_verification": rec},
+                           f"registry verification recorded: {rec['outcome']} ({doc.get('filename')})")
+        return True, "registry verification recorded"
+
+    async def _record_consent(self, sid, user, role, st, f):
+        """REQ-012: consent to searches seen on an uploaded document, recorded by the case owner when the
+        document agent did not capture it. One information item, linked to the document."""
+        need = _missing(f, "doc_id", "consent_date")
+        if need:
+            return False, f"missing {need} (REQ-012: consent needs the document it is given in)"
+        doc, given, problem = _document_and_date(st, f, "consent_date", "the document holding the consent",
+                                                 "consent date")
+        if problem:
+            return False, problem
+        who = actor(user, role)
+        item = {"info_class": "consent", "value": (f.get("value") or "").strip() or "consent to searches given",
+                "source": doc.get("filename") or f["doc_id"], "provider": who, "as_at": given,
+                "received": date.today().isoformat(), "confidence": "high", "doc_id": doc.get("doc_id"),
+                "recorded_by": who}
+        await self._decide(sid, user, role, {"info_items": (st.get("info_items") or []) + [item]},
+                           f"consent recorded from {item['source']} dated {given}")
+        return True, "consent recorded"
 
     # ---------- entity ----------
     async def _resolve_discrepancy(self, sid, user, role, st, f):
@@ -487,7 +570,7 @@ class Gates:
             return False, "the pack has not been submitted"
         conds = [c.strip() for c in (f.get("conditions") or "").splitlines() if c.strip()]
         await self._decide(sid, user, role, {"credit_outcome": f["outcome"], "conditions": conds,
-                                             "credit_reference": f.get("reference") or "",
+                                             "credit_decision_reference": f.get("reference") or "",
                                              "outcome_recorded_by": actor(user, role),
                                              "outcome_date": date.today().isoformat()},
                            f"Credit outcome: {f['outcome']}")

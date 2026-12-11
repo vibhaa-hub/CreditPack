@@ -20,7 +20,7 @@ Gather once, reuse many times, and never rely on data that is stale, unsourced o
 
 ## Tools
 - `lookup_held_data`: information already held for this dealer in other lending lines
-- `credit_reference_lookup`: bureau result (Experian/Equifax), stored with provider and date
+- `credit_reference_lookup`: credit reference result from the configured source (public-registry indicators from Companies House and The Gazette, or none in manual mode), stored with provider and date. A credit report a person recorded is kept, never replaced
 - `assess_staleness`: CALC-014 age and DT-5 action for an information item
 
 ## Steps
@@ -28,7 +28,7 @@ Gather once, reuse many times, and never rely on data that is stale, unsourced o
 2. **Offer reuse:** list held items with source and date. Only deltas are requested from the dealer (REQ-079, BR-E06).
 3. **External results:** retrieve and retain with date and provider (REQ-081).
 4. **Staleness:** check each held or retrieved item with `assess_staleness`. Report the DT-5 action (refresh, re-screen, re-perform, request updated statements) or NOT CONFIGURED when validity is unset (REQ-082).
-5. **Source outage:** record that the source was unavailable and that a manual alternative with evidence is needed (REQ-092).
+5. **Source outage or manual mode:** record that no credit reference result was available and that the case owner must upload the dealer's credit report and record it (Record credit report, REQ-092).
 
 ## Output format
 ```

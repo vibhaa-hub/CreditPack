@@ -20,6 +20,7 @@ Users SHALL be created from the command line with a username, display name, one 
 ### Requirement: Role permissions per action
 The server SHALL check every action against the roles allowed for it, for example:
 - disposition_hit: financial crime analyst only
+- resolve_discrepancy: onboarding analyst only (account manager and wholesale manager SHALL NOT be allowed)
 - authorise_pricing: pricing authority only
 - update_handoff: operations only
 
@@ -28,6 +29,10 @@ A refusal SHALL return the reason and a corrective action, and SHALL be audited 
 #### Scenario: Wrong role
 - **WHEN** an account manager tries to disposition a hit
 - **THEN** the server returns 403 with "disposition hit needs the role: Financial Crime Analyst", and audits the refusal
+
+#### Scenario: Account manager or wholesale manager refused on discrepancy resolution
+- **WHEN** an account manager or wholesale manager tries to resolve a registry or name discrepancy
+- **THEN** the server returns 403 with "resolve discrepancy needs the role: Onboarding Analyst", and audits the refusal as `access_denied`
 
 ### Requirement: Separation of duties
 The server SHALL enforce three separations:
@@ -64,13 +69,10 @@ Human actions on a case SHALL be refused while an agent run for that case is in 
 
 ### Requirement: Required fields per decision
 Each decision SHALL require its own fields:
-- a rationale for a disposition
-- the outcome and basis for a CRA
-- party ID, check, result, evidence and tool for a manual check; the party ID SHALL be one of the case's parties
-- a resolution for a discrepancy or query
-- rule, item and reason for an exception
-- evidence for a condition
-- the two party IDs, the outcome (distinct or merge) and a reason for a possible-duplicate resolution
+- rationale (disposition); outcome and basis (CRA); evidence (condition); rule, item and reason (exception)
+- party ID on the case, check, result, evidence and tool (manual check)
+- rationale (discrepancy or query), plus for a party discrepancy: (A) CH candidate selection, (B) official full name and documentary evidence ref, or (C) dismissal
+- two party IDs, outcome (distinct or merge) and reason (duplicate resolution)
 
 #### Scenario: Exception without reason
 - **WHEN** an exception is submitted without a reason
@@ -79,6 +81,10 @@ Each decision SHALL require its own fields:
 #### Scenario: Manual check for an unknown party
 - **WHEN** a manual check is submitted for a party ID that is not on the case
 - **THEN** it is refused, naming the case's party IDs
+
+#### Scenario: Manual fallback discrepancy resolution without documentary evidence refused
+- **WHEN** an Onboarding Analyst submits Mode B (manual identity entry not on Companies House) without a documentary evidence reference or official full name
+- **THEN** the server refuses the resolution requiring both the official full name and documentary evidence reference
 
 ### Requirement: Possible-duplicate resolution is owner-only
 The resolve_duplicate_party action SHALL be allowed only for the case owner's roles. It SHALL be refused for a possible duplicate that is already resolved. Like every human decision, it SHALL be audited before it changes the case.
@@ -90,3 +96,33 @@ The resolve_duplicate_party action SHALL be allowed only for the case owner's ro
 #### Scenario: Owner merges
 - **WHEN** the case owner merges `P-2` into `P-1` with a reason
 - **THEN** a human_decision event records the merge, and only then are `P-2`'s checks and hits moved to `P-1`
+
+### Requirement: Manual registry verification
+The record_registry_verification action SHALL be allowed only for the Onboarding Analyst and SHALL count as a pack edit. It SHALL require one of the case's documents as evidence, a source, a check date in YYYY-MM-DD form that is not in the future, an outcome ("matches supplied details" or "differences found") and details of what was checked. It SHALL be stored apart from the registry record, so a later lookup never replaces it.
+
+#### Scenario: Recorded with evidence
+- **WHEN** the Onboarding Analyst records a verification citing an uploaded Companies House extract, source "Companies House web service", dated 2026-12-01, outcome "matches supplied details"
+- **THEN** a human_decision event is audited, and the case holds the verification with the document's ID, filename and SHA-256 and the analyst as recorder
+
+#### Scenario: Evidence not on the case
+- **WHEN** the verification names a document ID that is not one of the case's documents
+- **THEN** it is refused with a message to upload the evidence first
+
+#### Scenario: Wrong role
+- **WHEN** an account manager submits a registry verification
+- **THEN** the server returns 403 naming the Onboarding Analyst role, and audits the refusal
+
+#### Scenario: Rerun keeps the verification
+- **WHEN** preparation is run again and the registry lookup is still unavailable
+- **THEN** the recorded manual verification is unchanged
+
+### Requirement: Consent recorded by a person
+The record_consent action SHALL be allowed only for the case owner's roles and SHALL count as a pack edit. It SHALL require one of the case's documents as evidence and the date consent was given, in YYYY-MM-DD form and not in the future. It SHALL add one consent information item linked to that document, with the recorder as its provider.
+
+#### Scenario: Consent recorded
+- **WHEN** the case owner records consent from the uploaded application form, dated 2026-11-03
+- **THEN** one consent information item is added with that document as its source, and a credit-reference lookup is no longer blocked for lack of consent
+
+#### Scenario: Nothing duplicated
+- **WHEN** consent is recorded after a preparation run that captured other information items
+- **THEN** each earlier information item still appears exactly once

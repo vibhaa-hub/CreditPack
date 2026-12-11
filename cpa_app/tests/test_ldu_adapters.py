@@ -345,8 +345,12 @@ def test_adverse_media_and_credit_reference_providers(monkeypatch):
     assert companies_house.lookup("05984855", transport=_ch_transport())["record"]["verification_url"].endswith("/company/05984855")
 
     assert credit_reference.lookup("99999999", transport=proxy_tr)["record"] is None
-    monkeypatch.setenv("CPA_CREDIT_REFERENCE_MODE", "unavailable")
-    assert credit_reference.lookup("05984855", transport=proxy_tr)["reason"] == "mode_unavailable"
+    for mode in ("manual", "unavailable"):                     # no lookup: the credit report is uploaded
+        monkeypatch.setenv("CPA_CREDIT_REFERENCE_MODE", mode)
+        r = credit_reference.lookup("05984855", transport=proxy_tr)
+        assert r["record"] is None and r["reason"] == "mode_manual"
+    monkeypatch.setenv("CPA_CREDIT_REFERENCE_MODE", "experain")   # a typo never falls back to a lookup
+    assert credit_reference.lookup("05984855", transport=proxy_tr)["reason"] == "unknown_mode:experain"
 
 
 def test_not_found_records_blocking_discrepancy_and_checks_by_party_id(store, monkeypatch):

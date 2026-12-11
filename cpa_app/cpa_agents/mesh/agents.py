@@ -61,7 +61,7 @@ def build(llm=None) -> dict:
     a["entity_structure_agent"] = specialist("entity_structure_agent", "cpa-entity-structure", "entity_structure",
                                              ("request_text",) + HEADER + ("checklist", "documents", "parties",
                                                                            "registry_record", "registry_discrepancies",
-                                                                           "ownership"), llm=llm)
+                                                                           "registry_verification", "ownership"), llm=llm)
     a["document_ingestion_agent"] = specialist("document_ingestion_agent", "cpa-document-ingestion", "document_ingestion",
                                          ("request_text",) + HEADER + ("checklist", "documents", "info_items",
                                                                        "financial_statement_versions", "tieouts",
@@ -72,7 +72,8 @@ def build(llm=None) -> dict:
     dd_reads = HEADER + ("checklist", "parties", "checks", "hits_open", "cra_recorded_by")
     for sub, tools in (("sanctions", "dd_sanctions"), ("identity", "dd_identity"),
                        ("adverse_media", "dd_adverse_media")):
-        extra = ("info_items", "registry_record", "verifications", "registry_discrepancies") if sub == "identity" else ()
+        extra = (("info_items", "registry_record", "registry_verification", "verifications", "registry_discrepancies")
+                 if sub == "identity" else ())
         a[f"dd_{sub}_agent"] = specialist(f"dd_{sub}_agent", "cpa-due-diligence-screening", tools,
                                           dd_reads + extra, section=sub, llm=llm)
     a["dd_summary_agent"] = specialist("dd_summary_agent", "cpa-due-diligence-screening", "dd_summary", dd_reads,
@@ -86,7 +87,7 @@ def build(llm=None) -> dict:
                                          ("request_text",) + HEADER + ("documents", "financial_statements", "facilities",
                                                                        "security", "lending_request", "measures",
                                                                        "difference_explanations"), llm=llm)
-    narrative_reads = HEADER + ("parties", "registry_record", "verifications", "ownership", "related_cases", "notes",
+    narrative_reads = HEADER + ("parties", "registry_record", "registry_verification", "verifications", "ownership", "related_cases", "notes",
                                 "measures", "measures_detail", "measures_basis", "financial_quality_flags",
                                 "reconciliation", "borrowing_profile",
                                 "lending_request", "security", "credit_reference")

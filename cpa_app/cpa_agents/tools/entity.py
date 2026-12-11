@@ -119,6 +119,26 @@ def _looks_corporate(name: str) -> bool:
     return any(w in n for w in (" ltd", " limited", " plc", " llp", " holdings", " group", " float"))
 
 
+RESOLUTION_FIELDS = ("resolved_by", "resolution", "resolution_mode", "auto_screened")
+
+
+def _disc_key(d: dict) -> tuple:
+    return (d.get("party_id"), d.get("field"), str(d.get("supplied")), str(d.get("registry")), d.get("issue"))
+
+
+def carry_resolutions(previous: list[dict] | None, new: list[dict]) -> list[dict]:
+    """A rerun keeps the resolution of a discrepancy identical to a resolved one (same party, field, both
+    values and issue). A changed or new discrepancy starts unresolved, for the Onboarding Analyst."""
+    resolved = {_disc_key(d): d for d in previous or [] if d.get("resolved_by")}
+    out = []
+    for d in new:
+        d = {k: v for k, v in d.items() if k not in RESOLUTION_FIELDS}
+        prev = resolved.get(_disc_key(d))
+        d.update({k: prev[k] for k in RESOLUTION_FIELDS if k in prev} if prev else {"resolved_by": None})
+        out.append(d)
+    return out
+
+
 def _not_found_discrepancies(st: dict, registered_number: str, provider: str) -> list[dict]:
     dealer = st.get("dealer_name") or "Supplied entity"
     disc = [{
@@ -160,7 +180,8 @@ def companies_house_lookup(registered_number: str, tool_context: ToolContext) ->
             search_url = f"https://find-and-update.company-information.service.gov.uk/search?q={registered_number}"
             st["registry_record"] = {"registered_number": registered_number, "status": "not_found",
                                      "retrieved": today(), "provider": provider, "verification_url": search_url}
-            st["registry_discrepancies"] = _not_found_discrepancies(st, registered_number, provider)
+            st["registry_discrepancies"] = carry_resolutions(st.get("registry_discrepancies"),
+                                                             _not_found_discrepancies(st, registered_number, provider))
             return {
                 "status": "not_found",
                 "record": st["registry_record"],
@@ -169,7 +190,9 @@ def companies_house_lookup(registered_number: str, tool_context: ToolContext) ->
             }
         st["registry_record"] = {"registered_number": registered_number, "status": "unavailable",
                                  "retrieved": today(), "provider": provider}
-        return {"status": "unavailable", "message": "no registry record; manual alternative with evidence needed"}
+        return {"status": "unavailable",
+                "message": "no registry record: the Onboarding Analyst records a manual registry verification "
+                           "with evidence (Record registry verification, REQ-092); the gate blocks until then"}
     rec = {**rec, "retrieved": today(), "provider": provider}
     st["registry_record"] = rec
     return {"status": "ok", "record": rec}
@@ -195,7 +218,7 @@ def compare_with_registry(tool_context: ToolContext) -> dict:
             "issues": ["no shareholders recorded"], "policy_version": policy().version,
         }
         st["parties"] = [{**p, "name_resolved": True if p.get("resolved_by_analyst") else False} for p in parties]
-        st["registry_discrepancies"] = disc
+        st["registry_discrepancies"] = carry_resolutions(st.get("registry_discrepancies"), disc)
         st["ownership"] = own
         return {"status": "ok", "discrepancies": disc, "ownership": own, "matches": False}
     if not reg.get("entity"):
@@ -277,7 +300,7 @@ def compare_with_registry(tool_context: ToolContext) -> dict:
 
     st["entity_name_resolved"] = not any(d.get("field") in ("name", "registered_number") for d in enriched_disc)
     st["parties"] = parties
-    st["registry_discrepancies"] = [{**d, "resolved_by": None} for d in enriched_disc]
+    st["registry_discrepancies"] = carry_resolutions(st.get("registry_discrepancies"), enriched_disc)
     st["ownership"] = res["ownership"]
     return {"status": "ok", **{k: v for k, v in res.items() if k != "unmatched_registry_individuals"}}
 

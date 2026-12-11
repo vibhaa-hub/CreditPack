@@ -54,6 +54,45 @@ def test_registry_name_only_match_needs_the_owner(case):
     assert not case.state["parties"][0].get("ch_officer_id")
 
 
+def _resolve_all(case, who="Onboarding Four (Onboarding Analyst)"):
+    case.state["registry_discrepancies"] = [{**d, "resolved_by": who, "resolution": "seen", "resolution_mode": "note"}
+                                            for d in case.state["registry_discrepancies"]]
+
+
+def test_rerun_keeps_resolution_of_an_unchanged_discrepancy(case):
+    t.record_party("A. Director", "director", case, source="application form", dob="1975-06")
+    t.record_party("B. Unknown", "director", case, source="application form")
+    t.companies_house_lookup("01234567", case)
+    t.compare_with_registry(case)
+    _resolve_all(case)
+    t.companies_house_lookup("01234567", case)                      # preparation runs again
+    t.compare_with_registry(case)
+    d = case.state["registry_discrepancies"][0]
+    assert d["party_id"] == "P-2" and d["resolved_by"].startswith("Onboarding Four") and d["resolution"] == "seen"
+
+
+def test_rerun_reopens_a_changed_discrepancy(case):
+    t.record_party("B. Unknown", "director", case, source="application form")
+    t.companies_house_lookup("01234567", case)
+    t.compare_with_registry(case)
+    _resolve_all(case)
+    case.state["registry_discrepancies"] = [{**d, "registry": "something else"}
+                                            for d in case.state["registry_discrepancies"]]
+    t.compare_with_registry(case)
+    assert all(d["resolved_by"] is None and "resolution" not in d for d in case.state["registry_discrepancies"])
+
+
+def test_not_found_discrepancy_keeps_its_resolution(case, monkeypatch):
+    from cpa_agents.tools import entity
+    monkeypatch.setattr(entity.adapters, "lookup",
+                        lambda *a, **k: {"record": None, "provider": "Companies House", "reason": "not_found"})
+    assert t.companies_house_lookup("01234567", case)["status"] == "not_found"
+    _resolve_all(case)
+    t.companies_house_lookup("01234567", case)
+    t.compare_with_registry(case)
+    assert all(d["resolved_by"] for d in case.state["registry_discrepancies"])
+
+
 def test_unknown_registry_number_is_unavailable(case):
     assert t.companies_house_lookup("99999999", case)["status"] == "unavailable"
     assert t.compare_with_registry(case)["status"] == "error"
@@ -439,6 +478,39 @@ def test_credit_search_needs_consent_and_staleness(case):
     assert "Public Registry Indicators" in t.credit_reference_lookup(case)["result"]["provider"]
     s = t.assess_staleness("sanctions_screening", "", case)
     assert s["stale"] is True and s["action"] == "Re-screen"
+
+
+def test_credit_lookup_keeps_a_manually_recorded_report(case):
+    manual = {"basis": "manual_report", "provider": "Experian", "as_at": "2026-11-30", "result": "Score 82"}
+    case.state["credit_reference"] = manual
+    r = t.credit_reference_lookup(case)
+    assert r["status"] == "ok" and r["result"] == manual and "not replaced" in r["message"]
+    assert case.state["credit_reference"] == manual
+
+
+def test_credit_lookup_unavailable_points_to_the_upload(case, monkeypatch):
+    from cpa_agents.tools import bureau
+    monkeypatch.setattr(bureau.adapters, "lookup", lambda *a, **k: {"record": None, "reason": "mode_manual"})
+    t.record_info_item("consent", "signed", "form", "dealer", "2026-11-03", case)
+    r = t.credit_reference_lookup(case)
+    assert r["status"] == "unavailable" and "Record credit report" in r["message"]
+
+
+def test_consent_recorded_by_a_person_unblocks_the_credit_search(case):
+    assert t.credit_reference_lookup(case)["status"] == "blocked"
+    case.state["info_items"] = [{"info_class": "consent", "value": "consent to searches given",
+                                 "source": "application_form.pdf", "provider": "Jane Smith (Account Manager)",
+                                 "as_at": "2026-11-03", "confidence": "high", "doc_id": "doc-1"}]
+    assert t.credit_reference_lookup(case)["status"] != "blocked"
+
+
+def test_lookup_never_touches_a_manual_registry_verification(case, monkeypatch):
+    from cpa_agents.tools import entity
+    rv = {"basis": "manual_verification", "as_at": "2026-12-01", "outcome": "matches supplied details"}
+    case.state["registry_verification"] = rv
+    monkeypatch.setattr(entity.adapters, "lookup", lambda *a, **k: {"record": None, "provider": "Companies House"})
+    r = t.companies_house_lookup("01234567", case)
+    assert r["status"] == "unavailable" and case.state["registry_verification"] == rv
 
 
 # ---------- narrative ----------

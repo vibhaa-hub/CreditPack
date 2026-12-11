@@ -22,12 +22,18 @@ def credit_reference_lookup(tool_context: ToolContext) -> dict:
     """Credit reference / public-registry credit indicators for the dealer via external-adapters.
     Requires the dealer's consent to searches on file (REQ-012)."""
     st = S(tool_context)
+    held = st.get("credit_reference")
+    if isinstance(held, dict) and held.get("basis") == "manual_report":
+        return {"status": "ok", "result": held,
+                "message": "a credit report recorded by a person is on file; it is not replaced by a lookup"}
     if not any(i.get("info_class") == "consent" for i in st.get("info_items") or []):
         return {"status": "blocked", "message": "no consent to searches on file (REQ-012): search not performed"}
     res = adapters.lookup("credit_reference", registered_number=st.get("registered_number") or "")
     rec = res.get("record")
     if not rec:
-        return {"status": "unavailable", "message": "no bureau result; manual alternative with evidence needed (REQ-092)"}
+        return {"status": "unavailable",
+                "message": "no credit reference result; the case owner uploads the dealer's credit report and records "
+                           "it (Record credit report, REQ-092)"}
     provider = rec.get("provider") or res.get("provider") or "UK Public Registry Indicators (Companies House / The Gazette)"
     st["credit_reference"] = {**rec, "provider": provider, "retrieved": today()}
     return {"status": "ok", "result": st["credit_reference"]}

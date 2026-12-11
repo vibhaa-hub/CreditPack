@@ -5,8 +5,9 @@ Replaces the commercial credit-bureau stub without requiring paid Experian/Equif
   outstanding charges/mortgages, insolvency cases, overdue accounts, overdue confirmation statement)
   with *The Gazette*'s dedicated company-number notice endpoint (`/company/{registered_number}/data.json`),
   clearly attributed as public registry indicators.
-- `unavailable`: returns `record: None` so `tools/bureau.py` triggers the manual credit report upload
-  path (`REQ-092`).
+- `manual` (alias `unavailable`): no lookup; returns `record: None` so the case owner uploads the
+  dealer's credit report and records it in the workbench (Record credit report, `REQ-092`).
+An unrecognised mode is treated as `manual`, never silently as a lookup.
 """
 from __future__ import annotations
 
@@ -20,6 +21,7 @@ from . import companies_house
 from .adverse_media import query_gazette_company
 
 PROVIDER_NAME = "UK Public Registry Indicators (Companies House / The Gazette)"
+MANUAL_MODES = ("manual", "unavailable")
 
 
 def _gazette_company_notices(
@@ -37,8 +39,10 @@ def _gazette_company_notices(
 
 def lookup(registered_number: str, *, transport: httpx.BaseTransport | None = None) -> dict[str, Any]:
     mode = (os.getenv("CPA_CREDIT_REFERENCE_MODE") or "public_proxy").strip().lower()
-    if mode == "unavailable":
-        return {"record": None, "provider": PROVIDER_NAME, "reason": "mode_unavailable"}
+    if mode in MANUAL_MODES:
+        return {"record": None, "provider": "manual credit report", "reason": "mode_manual"}
+    if mode != "public_proxy":
+        return {"record": None, "provider": "manual credit report", "reason": f"unknown_mode:{mode}"}
 
     ch = companies_house.lookup(registered_number, transport=transport)
     ch_rec = ch.get("record")

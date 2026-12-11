@@ -93,6 +93,7 @@
     "registered_number",
     "registry_discrepancies",
     "registry_record",
+    "registry_verification",
     "source",
     "verifications"
    ],
@@ -247,6 +248,7 @@
     "registered_number",
     "registry_discrepancies",
     "registry_record",
+    "registry_verification",
     "request_text",
     "source"
    ],
@@ -416,6 +418,7 @@
     "reconciliation",
     "registered_number",
     "registry_record",
+    "registry_verification",
     "related_cases",
     "security",
     "source",
@@ -457,6 +460,7 @@
     "reconciliation",
     "registered_number",
     "registry_record",
+    "registry_verification",
     "related_cases",
     "security",
     "source",
@@ -524,6 +528,7 @@
     "reconciliation",
     "registered_number",
     "registry_record",
+    "registry_verification",
     "related_cases",
     "security",
     "source",
@@ -565,6 +570,7 @@
     "reconciliation",
     "registered_number",
     "registry_record",
+    "registry_verification",
     "related_cases",
     "security",
     "source",
@@ -861,6 +867,7 @@
    "pricing_authorised_by",
    "registry_discrepancies",
    "registry_record",
+   "registry_verification",
    "sections"
   ],
   "rules": [
@@ -929,11 +936,26 @@
     "credit_underwriter"
    ]
   },
+  "record_consent": {
+   "pack_edit": true,
+   "roles": [
+    "account_manager",
+    "wholesale_manager"
+   ]
+  },
   "record_cra": {
    "pack_edit": false,
    "roles": [
     "onboarding_analyst",
     "financial_crime_analyst"
+   ]
+  },
+  "record_credit_report": {
+   "pack_edit": true,
+   "roles": [
+    "account_manager",
+    "wholesale_manager",
+    "onboarding_analyst"
    ]
   },
   "record_manual_check": {
@@ -947,6 +969,12 @@
    "pack_edit": false,
    "roles": [
     "credit_underwriter"
+   ]
+  },
+  "record_registry_verification": {
+   "pack_edit": true,
+   "roles": [
+    "onboarding_analyst"
    ]
   },
   "resolve_discrepancy": {
@@ -2297,7 +2325,8 @@
    ],
    "read_by_gate": true,
    "read_by_tools": [
-    "entity.companies_house_lookup"
+    "entity.companies_house_lookup",
+    "entity.compare_with_registry"
    ],
    "written_by_agents": [
     "entity_structure_agent"
@@ -2329,6 +2358,20 @@
    "written_by_tools": [
     "entity.companies_house_lookup"
    ]
+  },
+  "registry_verification": {
+   "read_by_agents": [
+    "dd_identity_agent",
+    "entity_structure_agent",
+    "nd_business_background_agent",
+    "nd_conduct_performance_agent",
+    "nd_management_assessment_agent",
+    "nd_security_esg_agent"
+   ],
+   "read_by_gate": true,
+   "read_by_tools": [],
+   "written_by_agents": [],
+   "written_by_tools": []
   },
   "related_cases": {
    "read_by_agents": [
@@ -3041,6 +3084,7 @@
     "parties",
     "party_seq",
     "registered_number",
+    "registry_discrepancies",
     "registry_record"
    ],
    "reads_all": false,

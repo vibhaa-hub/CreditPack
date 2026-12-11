@@ -30,6 +30,9 @@ ACTIONS = {
     "disposition_hit": ("financial_crime_analyst",),
     "record_cra": ("onboarding_analyst", "financial_crime_analyst"),
     "record_manual_check": ("onboarding_analyst", "financial_crime_analyst"),
+    "record_credit_report": CASE_OWNERS + ("onboarding_analyst",),
+    "record_registry_verification": ("onboarding_analyst",),
+    "record_consent": CASE_OWNERS,
     "authorise_pricing": ("pricing_authority",),
     "authorise_exception": ("pricing_authority", "financial_crime_analyst", "credit_manager"),
     "raise_query": ("credit_underwriter",),
@@ -43,7 +46,8 @@ ACTIONS = {
 # actions that change the pack's content: Credit must stay independent of preparation (REQ-088)
 PACK_EDITS = {"create_case", "upload_document", "run_preparation", "add_note", "resolve_discrepancy", "explain_difference",
               "resolve_duplicate_party",
-              "review_section", "authorise_submission", "run_submission", "record_manual_check",
+              "review_section", "authorise_submission", "run_submission", "record_manual_check", "record_credit_report",
+              "record_registry_verification", "record_consent",
               "authorise_pricing", "authorise_exception", "resolve_query"}
 
 

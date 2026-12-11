@@ -41,6 +41,9 @@ _ISO_DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 RULE_ORDER = ("R1", "R2", "R3", "R4", "R5", "R6")
 
 
+REGISTRY_MANUAL_ITEM = "registry/manual_verification"
+
+
 def _gap(rule, reason, action, result="BLOCK", **extra):
     return {"rule": rule, "result": result, "reason": reason, "action": action, **extra}
 
@@ -284,8 +287,12 @@ def evaluate(state: dict, policy: Policy, as_at: str | None = None) -> dict:
             advisories.append(_gap("R7", f"cannot confirm {label} is current: validity NOT CONFIGURED (OQ-06)",
                                    "policy owner to set DT-5 validity periods", "ADVISORY"))
     reg = state.get("registry_record") or {}
+    rv = state.get("registry_verification") or {}
+    reg_unavailable = reg.get("status") == "unavailable"
     if reg:
-        v = assess("registry_result", reg.get("retrieved"), as_at, policy)
+        # registry unavailable: a manual verification stands in, aged from its own check date
+        reg_date = rv.get("as_at") if reg_unavailable and rv else reg.get("retrieved")
+        v = assess("registry_result", reg_date, as_at, policy)
         if v["stale"]:
             gaps.append(_gap("R6", f"registry record past validity ({v['display']})", v["action"]))
     if cr:
@@ -314,6 +321,21 @@ def evaluate(state: dict, policy: Policy, as_at: str | None = None) -> dict:
         if not d.get("resolved_by"):
             gaps.append(_gap("R1", f"registry discrepancy unresolved: {d.get('field')} ({d.get('issue')})",
                              "case owner to resolve and record the resolution (BR-D01)"))
+    if reg_unavailable:
+        if not rv:
+            gaps.append(_gap("R1", "registry verification outstanding: the registry lookup was unavailable",
+                             "Onboarding Analyst to record a manual registry verification with evidence (REQ-092)",
+                             item=REGISTRY_MANUAL_ITEM))
+        elif rv.get("outcome") == "differences found":
+            label = "registry differences recorded by the Onboarding Analyst"
+            exc = _exception_for(state, "R1", REGISTRY_MANUAL_ITEM)
+            if exc:
+                advisories.append(_gap("R1", f"{label}, under authorised exception", "none", "ADVISORY",
+                                       item=REGISTRY_MANUAL_ITEM, exception=exc))
+            else:
+                gaps.append(_gap("R1", f"{label}: {rv.get('details') or 'see the verification'}",
+                                 "resolve the differences with the dealer, or record an authorised exception (BR-E04)",
+                                 item=REGISTRY_MANUAL_ITEM))
 
     completeness = pack_completeness(done, total)
     blocking = [g for g in gaps if g["result"] == "BLOCK"]

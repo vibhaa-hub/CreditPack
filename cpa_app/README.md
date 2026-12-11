@@ -282,8 +282,31 @@ paid subscriptions:
 - `UK_SANCTIONS_URL` / `UK_SANCTIONS_REFRESH_HOURS` (default `24`) — streams GOV.UK's official
   `UK-Sanctions-List.xml` (no API key needed) into a compact indexed SQLite database at
   `cpa_agents/.adk/cache/uk_sanctions.sqlite3` (~2 MB, shared between `start.ps1` and Docker).
-- `CPA_CREDIT_REFERENCE_MODE` — `public_proxy` (default: Companies House charges/insolvency/overdue
-  filings + The Gazette notices) or `unavailable` (manual credit report upload).
+- `CPA_CREDIT_REFERENCE_MODE` — where the credit reference result comes from:
+  - `public_proxy` (default): public-registry indicators from Companies House (status, charges,
+    insolvency, overdue filings) and The Gazette notices. Needs `COMPANIES_HOUSE_API_KEY`.
+  - `manual` (`unavailable` is the same): no lookup. The case owner uploads the dealer's credit report
+    (Experian, Equifax or another source) under Documents and records it with **Record credit report**
+    on the Evidence tab: provider, report date and result. Any other value is treated as `manual`.
+
+  In either mode a case owner or onboarding analyst can record an uploaded report, for example when
+  the lookup is unavailable or a bureau report is preferred. A recorded report is never replaced by
+  a later lookup, and its age for DT-5 validity counts from the report date.
+
+**When a lookup is unavailable or misses something (REQ-092).** Each external result has a manual
+route on the Evidence tab. A person records it against an uploaded document, and no agent run
+replaces it:
+
+| Gap | Who | Action | Clears |
+|---|---|---|---|
+| Companies House lookup unavailable | Onboarding Analyst | **Record registry verification**: evidence document, source, date checked, outcome, what was checked | the R1 "registry verification outstanding" block; "differences found" still blocks until an authorised exception (item `registry/manual_verification`) |
+| No credit reference result | Case owner, Onboarding Analyst | **Record credit report** (above) | the R1 credit reference gap, when policy requires one |
+| Consent to searches not captured | Case owner | **Record consent**: the document holding it and the date | the credit search's consent block |
+
+A manual registry verification counts for DT-5 validity from its check date. When a later run
+gets the live registry record, the live record is used instead. Running preparation again keeps
+the resolution of any registry discrepancy that is unchanged (same party, field, both values and
+issue); a changed or new one comes back unresolved.
 
 **OCR.** Scanned PDFs and images are read with Tesseract when it is installed. The Docker image
 has it. For the single process, install Tesseract for Windows (for example

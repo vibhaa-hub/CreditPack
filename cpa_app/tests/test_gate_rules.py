@@ -260,3 +260,40 @@ def test_iso_date_near_measure_label_is_not_mistaken_for_figure():
     secs["conduct_performance"] = SEC("Facility utilisation as at 2026-11-01 is 80.00%, with gearing 1.50x.")
     r = _eval(sections=secs)
     assert r["result"] == "PASS" and r["gaps"] == []
+
+
+# ---------- registry unavailable: manual verification (REQ-092) ----------
+UNAVAILABLE = {"status": "unavailable", "retrieved": "2026-11-10", "provider": "Companies House"}
+VERIFIED = {"basis": "manual_verification", "source": "Companies House web service", "as_at": "2026-11-12",
+            "outcome": "matches supplied details", "details": "name, number, directors checked",
+            "recorded_by": "Onboarding Four (Onboarding Analyst)"}
+
+
+def test_unavailable_registry_blocks_until_verified():
+    r = _eval(registry_record=UNAVAILABLE)
+    g = [x for x in r["gaps"] if "registry verification outstanding" in x["reason"]]
+    assert r["result"] == "BLOCK" and g and "Onboarding Analyst" in g[0]["action"]
+    r = _eval(registry_record=UNAVAILABLE, registry_verification=VERIFIED)
+    assert not any("registry" in x["reason"] for x in r["gaps"]) and r["result"] in ("PASS", "ADVISORY")
+
+
+def test_manual_differences_block_unless_excepted():
+    diff = {**VERIFIED, "outcome": "differences found", "details": "director B missing"}
+    r = _eval(registry_record=UNAVAILABLE, registry_verification=diff)
+    assert any("registry differences recorded" in x["reason"] and "director B missing" in x["reason"] for x in r["gaps"])
+    exc = [{"rule": "R1", "item": "registry/manual_verification", "approved_by": "fc7", "reason": "dealer explained"}]
+    r = _eval(registry_record=UNAVAILABLE, registry_verification=diff, exceptions=exc)
+    assert not any("registry differences" in x["reason"] for x in r["gaps"])
+    assert any("under authorised exception" in a["reason"] for a in r["advisories"])
+
+
+def test_live_record_ignores_manual_verification():
+    diff = {**VERIFIED, "outcome": "differences found"}
+    r = _eval(registry_verification=diff)              # READY holds a live registry record
+    assert not any("registry" in x["reason"] for x in r["gaps"])
+
+
+def test_old_manual_verification_is_stale():
+    old = {**VERIFIED, "as_at": "2026-07-01"}           # 136 days before AS_AT, registry validity 90
+    r = _eval(registry_record=UNAVAILABLE, registry_verification=old)
+    assert any(x["rule"] == "R6" and "registry record past validity" in x["reason"] for x in r["gaps"])
