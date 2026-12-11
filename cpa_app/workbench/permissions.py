@@ -21,7 +21,7 @@ ACTIONS = {
     "upload_document": CASE_OWNERS,
     "run_preparation": CASE_OWNERS,
     "add_note": CASE_OWNERS,
-    "resolve_discrepancy": CASE_OWNERS,
+    "resolve_discrepancy": ("onboarding_analyst",),
     "resolve_duplicate_party": CASE_OWNERS,
     "explain_difference": CASE_OWNERS,
     "review_section": CASE_OWNERS,

@@ -294,6 +294,129 @@ def test_structured_evidence_preserved_across_single_and_multi_source_hits(case,
     assert h1 == h2
 
 
+def test_fuzzy_name_pairing_dob_ym_omitted_ch_parties_and_sanctions_gate(case, monkeypatch):
+    from cpa_agents.ldu.services import adapters
+
+    monkeypatch.delenv("CPA_ADAPTERS_FACTORY", raising=False)
+    monkeypatch.setattr(adapters, "PROVIDERS", {
+        **adapters.PROVIDERS,
+        "companies_house": lambda registered_number: {
+            "provider": "Companies House",
+            "record": {
+                "entity": {"name": "Acme Motors Ltd", "registered_number": "01234567"},
+                "status": "active",
+                "directors": ["A. Director", "Robert Thomas Forrester", "Omitted Active Director"],
+                "officers": [
+                    {"name": "A. Director", "officer_id": "CH-1", "dob": "1975-06", "role": "director", "nationality": "British"},
+                    {"name": "Robert Thomas Forrester", "officer_id": "CH-2", "dob": "1966-02", "role": "director", "nationality": "British"},
+                    {"name": "Omitted Active Director", "officer_id": "CH-3", "dob": "1981-09", "role": "director", "nationality": "British"},
+                ],
+                "shareholders": [
+                    {"name": "A. Director", "officer_id": "CH-1", "dob": "1975-06", "ownership_band": "75-100%", "pct_min": 75.0, "pct_max": 100.0},
+                    {"name": "Omitted Individual PSC", "officer_id": "PSC-9", "psc_id": "PSC-9", "dob": "1985-04",
+                     "nationality": "British", "corporate": False, "ownership_band": "25-50%", "pct_min": 25.0, "pct_max": 50.0},
+                ],
+            },
+        },
+        "sanctions": lambda party, identity=None: {
+            "result": "clear",
+            "list_version": "UKSL-2026-12-05",
+            "matches": [],
+            "provider": "UK Sanctions List (FCDO/OFSI)",
+        },
+    })
+
+    # P-1 supplied with full YYYY-MM-DD DOB -> must match CH YYYY-MM ("1975-06") cleanly (P3)
+    p1 = t.record_party("A. Director", "director", case, dob="1975-06-14", source="form")["party_id"]
+    t.record_party("A. Director", "shareholder", case, party_id=p1, ownership_pct=100, source="form")
+    # P-2 supplied with misspelled short name ("Robbert Forester") -> potential match to "Robert Thomas Forrester"
+    p2 = t.record_party("Robbert Forester", "director", case, source="form")["party_id"]
+
+    assert t.companies_house_lookup("01234567", case)["status"] == "ok"
+    cmp_res = t.compare_with_registry(case)
+    assert cmp_res["links"][p1] == "CH-1"
+
+    parties_by_id = {p["party_id"]: p for p in case.state["parties"]}
+    assert parties_by_id[p1]["name_resolved"] is True and parties_by_id[p1]["ch_officer_id"] == "CH-1"
+    assert parties_by_id[p2]["name_resolved"] is False
+
+    # Omitted active CH director and omitted active individual PSC were added automatically with name_resolved=True
+    ch_added = [p for p in case.state["parties"] if p.get("source") == "Companies House"]
+    assert {p["name"] for p in ch_added} == {"Omitted Active Director", "Omitted Individual PSC"}
+    assert all(p["name_resolved"] is True for p in ch_added)
+
+    # Discrepancy for P-2 carries candidate_records pointing to "Robert Thomas Forrester"
+    p2_disc = next(d for d in case.state["registry_discrepancies"] if d.get("party_id") == p2)
+    assert "potential name match" in p2_disc["issue"]
+    assert p2_disc["candidate_records"][0]["name"] == "Robert Thomas Forrester"
+    assert p2_disc["candidate_records"][0]["officer_id"] == "CH-2"
+
+    # P1: Sanctions screening is BLOCKED for P-2 while name_resolved is False, and cannot be recorded as clear
+    blocked = t.sanctions_screen(p2, case)
+    assert blocked["status"] == "blocked"
+    assert t.record_check_result(p2, "sanctions", "clear", "sanctions_screen", "ref", case)["status"] == "error"
+
+    # P-1 (name_resolved=True) and CH-added active directors CAN be screened
+    s_p1 = t.sanctions_screen(p1, case)
+    assert s_p1["status"] == "ok" and s_p1["result"] == "clear"
+    t.record_check_result(p1, "sanctions", "clear", "sanctions_screen", "UKSL clear", case, list_version=s_p1["list_version"])
+
+    reg_by_item = {r["item"]: r for r in t.check_register(case)["register"]}
+    assert reg_by_item[f"{p1}/sanctions"]["status"] == "complete"
+    assert reg_by_item[f"{p2}/sanctions"]["status"] == "open"
+    assert "Awaiting official name resolution" in reg_by_item[f"{p2}/sanctions"]["reason"]
+    for ch_p in ch_added:
+        assert f"{ch_p['party_id']}/sanctions" in reg_by_item
+        assert f"{ch_p['party_id']}/idv" in reg_by_item
+
+    # If P-1's official name or DOB changes later, prior clear sanctions flips to `reperform`
+    updated = [dict(p, name="A. Updated Legal Name") if p["party_id"] == p1 else p for p in case.state["parties"]]
+    case.state["parties"] = updated
+    reg_after_edit = {r["item"]: r for r in t.check_register(case)["register"]}
+    assert reg_after_edit[f"{p1}/sanctions"]["status"] == "reperform"
+
+    # Dismissed non-parties are excluded from mandatory check register lines
+    dismissed = [dict(p, dismissed=True) if p["party_id"] == p2 else p for p in case.state["parties"]]
+    case.state["parties"] = dismissed
+    reg_after_dismiss = {r["item"]: r for r in t.check_register(case)["register"]}
+    assert f"{p2}/sanctions" not in reg_after_dismiss
+
+
+def test_agent_cannot_mark_manual_complete_and_entity_only_automated_kyc_aml(case):
+    _common.PARALLEL_AGENTS.add("dd_identity_agent")
+    try:
+        id_ctx = fake_ctx(session_id="tl-1", agent="dd_identity_agent", state=case.state)
+        p1 = t.record_party("Robert Thomas Forrester", "director", case, dob="1969-09", source="form")["party_id"]
+        case.state["registry_record"] = {
+            "provider": "Companies House",
+            "status": "active",
+            "has_insolvency_history": False,
+            "entity": {"name": "Acme Motors Ltd", "registered_number": "01234567"},
+            "officers": [{"name": "Robert Thomas Forrester", "officer_id": "CH-RF", "dob": "1969-09", "role": "director"}],
+        }
+        case.state["entity_name_resolved"] = True
+
+        # 1. Verified active company (P-0) gets automated KYC and AML complete (non-manual)
+        t.record_check_result("P-0", "kyc", "clear", "companies_house_lookup", "CH active record", id_ctx)
+        t.record_check_result("P-0", "aml", "clear", "companies_house_lookup", "CH active statutory & PSC record", id_ctx)
+
+        # 2. Even if dd_identity_agent passes manual=True or result='clear' on a director (P-1),
+        #    manual is forced False and director kyc/aml/idv stay `open` (never `complete` or `complete · manual`)
+        t.record_check_result(p1, "kyc", "clear", "companies_house_lookup", "CH officer entry", id_ctx)
+        t.record_check_result(p1, "aml", "unavailable", "none", "REQ-092 manual CDD needed", id_ctx,
+                              manual=True, performed_by="dd_identity_agent")
+        t.record_check_result(p1, "idv", "unavailable", "none", "REQ-092 manual IDV needed", id_ctx, manual=True)
+
+        reg = {r["item"]: r for r in t.check_register(id_ctx)["register"]}
+        assert reg["P-0/kyc"]["status"] == "complete" and not reg["P-0/kyc"].get("manual")
+        assert reg["P-0/aml"]["status"] == "complete" and not reg["P-0/aml"].get("manual")
+        assert reg[f"{p1}/kyc"]["status"] == "open" and not reg[f"{p1}/kyc"].get("manual")
+        assert reg[f"{p1}/aml"]["status"] == "open" and not reg[f"{p1}/aml"].get("manual")
+        assert reg[f"{p1}/idv"]["status"] == "open" and not reg[f"{p1}/idv"].get("manual")
+    finally:
+        _common.PARALLEL_AGENTS.discard("dd_identity_agent")
+
+
 def test_parallel_agents_write_partitions_and_merge(case):
     _common.PARALLEL_AGENTS.update({"dd_sanctions_agent", "dd_identity_agent"})
     try:

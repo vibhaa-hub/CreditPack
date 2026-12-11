@@ -4,80 +4,16 @@ from google.adk.tools import ToolContext
 
 from ..rules import checks as ch
 from ..rules import parties as P
+from ..rules.registry import norm_ym
 from ..ldu.services import adapters
 from ._common import S, append, collect, collect_dict, need_case, policy, today, wkey
 
 RECORDABLE = ("kyc", "aml", "sanctions", "idv", "adverse_media", "fca_regulatory")
 
 
-def _normalise_evidence_items(items: list[dict] | None) -> list[dict]:
-    out: list[dict] = []
-    for raw in items or []:
-        if not isinstance(raw, dict):
-            continue
-        source = str(raw.get("source") or "").strip()
-        title = str(raw.get("title") or "").strip()
-        url = str(raw.get("url") or "").strip()
-        citation = str(raw.get("citation") or "").strip()
-        dt = str(raw.get("date") or "").strip()
-        if not (source or title or url or citation):
-            continue
-        item: dict = {"source": source or "External source", "title": title or citation or url}
-        if url:
-            item["url"] = url
-        if citation:
-            item["citation"] = citation
-        if dt:
-            item["date"] = dt
-        out.append(item)
-    return out
-
-
-def _evidence_from_adverse_media(r: dict) -> list[dict]:
-    provider = r.get("provider") or "Public Adverse Media"
-    raw = []
-    for h in r.get("hits") or []:
-        if not isinstance(h, dict):
-            continue
-        raw.append({
-            "source": h.get("source") or provider,
-            "title": h.get("title") or "",
-            "url": h.get("url") or "",
-            "citation": h.get("citation") or "",
-            "date": h.get("date") or "",
-        })
-    return _normalise_evidence_items(raw)
-
-
-def _evidence_from_sanctions(r: dict) -> list[dict]:
-    provider = r.get("provider") or "UK Sanctions List (FCDO/OFSI)"
-    list_version = r.get("list_version") or ""
-    source_url = r.get("source_url") or ""
-    raw = []
-    for m in r.get("matches") or []:
-        if not isinstance(m, dict):
-            continue
-        parts = []
-        if m.get("unique_id"):
-            parts.append(f"ID {m['unique_id']}")
-        if m.get("ofsi_id"):
-            parts.append(f"OFSI {m['ofsi_id']}")
-        if m.get("regime"):
-            parts.append(f"Regime: {m['regime']}")
-        if m.get("entity_type"):
-            parts.append(str(m["entity_type"]))
-        if m.get("matched_name") and m.get("matched_name") != m.get("primary_name"):
-            parts.append(f"Matched alias: {m['matched_name']}")
-        if m.get("score") is not None:
-            parts.append(f"Score: {m['score']}")
-        raw.append({
-            "source": m.get("source") or provider,
-            "title": m.get("primary_name") or m.get("matched_name") or m.get("name") or "Designated target",
-            "url": m.get("url") or source_url,
-            "citation": " · ".join(parts),
-            "date": list_version if list_version and list_version != "UNAVAILABLE" else "",
-        })
-    return _normalise_evidence_items(raw)
+def _party(st, party_id):
+    p = P.find(st, party_id)
+    return (p, None) if p else (None, P.unknown(st, party_id))
 
 
 def _cache_screening_evidence(st, tool_context: ToolContext, party_id: str, check: str,
@@ -91,29 +27,30 @@ def _cache_screening_evidence(st, tool_context: ToolContext, party_id: str, chec
     st[k] = cache
 
 
-def _party(st, party_id):
-    p = P.find(st, party_id)
-    return (p, None) if p else (None, P.unknown(st, party_id))
-
-
-def _identity(p: dict) -> dict:
-    return {"name": p["name"], "dob": p.get("dob"), "nationality": p.get("nationality"),
-            "individual": bool(p.get("individual")), "company_number": p.get("company_number")}
-
-
 def sanctions_screen(party_id: str, tool_context: ToolContext) -> dict:
     """Screen one party, by party_id (from check_register; P-0 is the dealer entity), against the UK
-    Sanctions List via external-adapters. The adapter receives the party's name with its date of
-    birth, nationality and type, so a namesake is not mistaken for a listed person. Returns the
-    result with list version, matched targets (if any) and date; then record it with
-    record_check_result, passing the list_version."""
+    Sanctions List via external-adapters. Requires the party's official name to be resolved first:
+    while `name_resolved` is False (unresolved Companies House discrepancy), screening is blocked so
+    an unverified or misspelled name is never marked clear."""
     st = S(tool_context)
     p, err = _party(st, party_id)
     if err:
         return err
-    r = adapters.lookup("sanctions", party=_identity(p))              # external-adapters LDU
+    if p.get("dismissed"):
+        return {"status": "skipped", "party_id": p["party_id"], "message": "party dismissed as not active"}
+    if p.get("name_resolved") is False:
+        return {
+            "status": "blocked",
+            "party_id": p["party_id"],
+            "party_name": p["name"],
+            "message": (
+                f"official name for {p['name']} ({p['party_id']}) is unresolved — Onboarding Analyst must resolve "
+                "the Companies House discrepancy on the Evidence tab before UK Sanctions screening can run"
+            ),
+        }
+    r = adapters.lookup("sanctions", party=ch.party_screening_identity(p))     # external-adapters LDU
     provider = r.get("provider", "UK Sanctions List (FCDO/OFSI)")
-    evidence_items = _evidence_from_sanctions(r)
+    evidence_items = ch.evidence_from_sanctions(r)
     sources_searched = [provider] if r.get("result") != "unavailable" else []
     _cache_screening_evidence(st, tool_context, p["party_id"], "sanctions", evidence_items, sources_searched)
     out = {"status": "ok", "party_id": p["party_id"], "party_name": p["name"], "result": r["result"],
@@ -135,11 +72,13 @@ def adverse_media_search(party_id: str, tool_context: ToolContext) -> dict:
     p, err = _party(st, party_id)
     if err:
         return err
+    if p.get("dismissed"):
+        return {"status": "skipped", "party_id": p["party_id"], "message": "party dismissed as not active"}
     reg_num = (p.get("company_number") or "").strip()
-    params = {"party": _identity(p), **({"registered_number": reg_num} if reg_num else {})}
+    params = {"party": ch.party_screening_identity(p), **({"registered_number": reg_num} if reg_num else {})}
     r = adapters.lookup("adverse_media", **params)                    # external-adapters LDU
     sources_searched = r.get("sources_searched", [])
-    evidence_items = _evidence_from_adverse_media(r)
+    evidence_items = ch.evidence_from_adverse_media(r)
     _cache_screening_evidence(st, tool_context, p["party_id"], "adverse_media", evidence_items, sources_searched)
     out = {"status": "ok", "party_id": p["party_id"], "party_name": p["name"], "result": r["result"],
            "matched_on": r.get("matched_on", []), "identifiers_sent": r.get("identifiers_sent", []),
@@ -159,12 +98,15 @@ def record_check_result(party_id: str, check: str, result: str, tool_used: str, 
                         scope: str = "", check_date: str = "", list_version: str = "",
                         evidence_items: list[dict] | None = None,
                         sources_searched: list[str] | None = None) -> dict:
-    """Record one check for one party, by party_id exactly as check_register lists it (REQ-033);
+    """Record one automated check for one party, by party_id exactly as check_register lists it (REQ-033);
     a name is refused. check: kyc | aml | sanctions | idv | adverse_media | fca_regulatory.
     For sanctions, pass the list_version sanctions_screen returned.
     result: clear | potential_match | confirmed_match | unavailable | expired | idv_failed.
-    Evidence is mandatory. A manual check also needs performed_by (REQ-035/092). A potential or
-    confirmed match opens a hit that only an authorised human can disposition (DT-3)."""
+    Evidence is mandatory. Agents must always leave `manual=False` (human manual checks are recorded
+    exclusively in the Workbench UI). For directors/parties P-1..P-n, kyc, aml, and idv require human
+    manual verification (`unavailable`); only the corporate entity P-0 can be cleared automatically
+    for kyc and aml when verified active on Companies House. A potential or confirmed match opens a
+    hit that only an authorised human can disposition (DT-3)."""
     st = S(tool_context)
     if err := need_case(st):
         return err
@@ -175,20 +117,58 @@ def record_check_result(party_id: str, check: str, result: str, tool_used: str, 
         return {"status": "error", "message": f"check must be one of {RECORDABLE}"}
     if check == "fca_regulatory" and not policy().is_set("fca_regulatory_scope"):
         return {"status": "error", "message": "FCA regulatory check scope NOT CONFIGURED (OQ-01)"}
+
+    agent_caller = str(getattr(tool_context, "agent_name", "") or "").strip()
+    # Agents can never record human `manual=True` checks (prevents fake `complete · manual` statuses)
+    if manual and (
+        agent_caller.startswith("dd_")
+        or (performed_by and (ch.is_agent_actor(performed_by) or performed_by.strip().lower() == agent_caller.lower()))
+    ):
+        manual = False
+        performed_by = ""
+
+    if check == "sanctions" and not manual and p.get("name_resolved") is False:
+        return {
+            "status": "error",
+            "message": (
+                f"cannot record automated sanctions result while official name for {p['name']} ({p['party_id']}) "
+                "is unresolved — Onboarding Analyst must resolve Companies House discrepancy first"
+            ),
+        }
     if not evidence_ref:
         return {"status": "error", "message": "evidence required (REQ-033/035)"}
     try:
         o = ch.outcome(result)
     except ValueError as e:
         return {"status": "error", "message": str(e)}
+
+    # Enforce entity-only (P-0) automated KYC/AML vs mandatory manual human verification for P-1..P-n
+    if not manual and agent_caller == "dd_identity_agent" and (tool_used or "").strip().lower() != "stub":
+        if p["party_id"] != P.ENTITY_ID and check in ("kyc", "aml", "idv") and o["outcome"] == "clear":
+            o = ch.outcome("unavailable")
+            evidence_ref = f"{evidence_ref} (director/party {check} requires manual human verification in Workbench)"
+        elif p["party_id"] == P.ENTITY_ID and check in ("kyc", "aml") and o["outcome"] == "clear":
+            reg_rec = st.get("registry_record") or {}
+            entity_ok = (
+                reg_rec.get("status") == "active"
+                and not reg_rec.get("has_insolvency_history")
+                and st.get("entity_name_resolved", True) is not False
+            )
+            if not entity_ok:
+                o = ch.outcome("unavailable")
     cached = {} if manual else (collect_dict(st, "_screening_evidence").get(f"{p['party_id']}:{check}") or {})
-    norm_items = _normalise_evidence_items(evidence_items) if evidence_items is not None else _normalise_evidence_items(cached.get("evidence_items"))
+    norm_items = (ch.normalise_evidence_items(evidence_items)
+                  if evidence_items is not None
+                  else ch.normalise_evidence_items(cached.get("evidence_items")))
     norm_sources = ([str(s) for s in sources_searched if s]
                     if sources_searched is not None
                     else [str(s) for s in (cached.get("sources_searched") or []) if s])
     rec = dict(party_id=p["party_id"], party_name=p["name"], check=check, result=o["outcome"], tool_used=tool_used,
                evidence_ref=evidence_ref, manual=bool(manual), performed_by=performed_by or tool_context.agent_name,
                scope=scope, date=check_date or today(), list_version=list_version or None)
+    if check in ("sanctions", "adverse_media") and not manual:
+        rec["screened_name"] = p["name"]
+        rec["screened_dob"] = norm_ym(p.get("dob"))
     if norm_items:
         rec["evidence_items"] = norm_items
     if norm_sources:

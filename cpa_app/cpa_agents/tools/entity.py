@@ -4,7 +4,14 @@ from google.adk.tools import ToolContext
 from ..extract import reading as R
 from ..rules import parties as P
 from ..ldu.services import adapters
-from ..rules.registry import compare_all, reconcile_ownership
+from ..rules.registry import (
+    compare_all,
+    enrich_discrepancy_candidates,
+    norm_name,
+    norm_ym,
+    official_record_for_officer_id,
+    reconcile_ownership,
+)
 from ._common import S, append, need_case, policy, today
 
 ROLES = ("director", "shareholder", "ubo")
@@ -146,6 +153,9 @@ def companies_house_lookup(registered_number: str, tool_context: ToolContext) ->
     rec = res.get("record")
     reason = res.get("reason")
     if not rec:
+        if st.get("parties"):
+            st["parties"] = [{**p, "name_resolved": p.get("name_resolved", False) if p.get("resolved_by_analyst") else False}
+                             for p in st["parties"]]
         if reason == "not_found":
             search_url = f"https://find-and-update.company-information.service.gov.uk/search?q={registered_number}"
             st["registry_record"] = {"registered_number": registered_number, "status": "not_found",
@@ -174,7 +184,8 @@ def compare_with_registry(tool_context: ToolContext) -> dict:
         return err
     reg = st.get("registry_record") or {}
     parties = [dict(p) for p in st.get("parties") or []]
-    shareholders = [p for p in parties if "shareholder" in (p.get("roles") or [])]
+    dealer_parties = [p for p in parties if p.get("source") != "Companies House" and not p.get("dismissed")]
+    shareholders = [p for p in dealer_parties if "shareholder" in (p.get("roles") or [])]
     if reg.get("status") == "not_found":
         provider = reg.get("provider") or "Companies House"
         reg_num = reg.get("registered_number") or st.get("registered_number") or ""
@@ -183,22 +194,92 @@ def compare_with_registry(tool_context: ToolContext) -> dict:
             "total_pct": 0.0, "gap_pts": 100.0, "reconciled": False,
             "issues": ["no shareholders recorded"], "policy_version": policy().version,
         }
+        st["parties"] = [{**p, "name_resolved": True if p.get("resolved_by_analyst") else False} for p in parties]
         st["registry_discrepancies"] = disc
         st["ownership"] = own
         return {"status": "ok", "discrepancies": disc, "ownership": own, "matches": False}
     if not reg.get("entity"):
         return {"status": "error", "message": "no registry record to compare: run companies_house_lookup"}
     supplied = {"entity": {"name": st.get("dealer_name"), "registered_number": st.get("registered_number")},
-                "directors": [p for p in parties if "director" in (p.get("roles") or [])],
+                "directors": [p for p in dealer_parties if "director" in (p.get("roles") or [])],
                 "shareholders": shareholders}
     res = compare_all(supplied, reg, policy())
-    for p in parties:                       # a confirmed link (officer ID, or name + DOB) is kept on the party
-        if p["party_id"] in res["links"] and not p.get("ch_officer_id"):
-            p["ch_officer_id"] = res["links"][p["party_id"]]
+    for p in parties:
+        if p.get("dismissed"):
+            continue
+        if p.get("source") == "Companies House":
+            p["name_resolved"] = True
+            continue
+        pid = p["party_id"]
+        if pid in res["links"]:
+            off_id = res["links"][pid]
+            if not p.get("ch_officer_id"):
+                p["ch_officer_id"] = off_id
+            off = official_record_for_officer_id(reg, off_id)
+            if off:
+                off_name = (off.get("name") or "").strip()
+                if off_name and off_name != p["name"].strip():
+                    aliases = list(p.get("aliases") or [])
+                    if p["name"].strip() not in aliases:
+                        aliases.append(p["name"].strip())
+                    p["aliases"] = aliases
+                    p["name"] = off_name
+                if off.get("nationality") and not p.get("nationality"):
+                    p["nationality"] = off["nationality"]
+            p["name_resolved"] = True
+        elif not p.get("resolved_by_analyst"):
+            p["name_resolved"] = False
+
+    # Add omitted active Companies House directors and active individual PSCs into `parties` so all active people are screened
+    omitted_pid_by_key: dict[tuple[str, str], str] = {}
+    for u in res.get("unmatched_registry_individuals") or []:
+        ukey = (norm_name(u.get("name") or ""), norm_ym(u.get("dob")))
+        existing_ch = next(
+            (p for p in parties
+             if (u.get("officer_id") and p.get("ch_officer_id") and str(p["ch_officer_id"]).upper() == str(u["officer_id"]).upper())
+             or (p.get("source") == "Companies House"
+                 and norm_name(p.get("name") or "") == ukey[0]
+                 and norm_ym(p.get("dob")) == ukey[1])),
+            None,
+        )
+        if existing_ch:
+            existing_ch["roles"] = sorted(set(existing_ch.get("roles") or []) | set(u.get("roles") or []))
+            existing_ch["name_resolved"] = True
+            omitted_pid_by_key[ukey] = existing_ch["party_id"]
+        else:
+            pid, seq = P.next_id({"party_seq": st.get("party_seq"), "parties": parties})
+            st["party_seq"] = seq
+            new_p: dict = {
+                "party_id": pid,
+                "name": u["name"],
+                "roles": sorted(set(u.get("roles") or ["director"])),
+                "pct": None,
+                "individual": True,
+                "source": "Companies House",
+                "name_resolved": True,
+            }
+            if u.get("officer_id"):
+                new_p["ch_officer_id"] = u["officer_id"]
+            if u.get("dob"):
+                new_p["dob"] = u["dob"]
+            if u.get("nationality"):
+                new_p["nationality"] = u["nationality"]
+            parties.append(new_p)
+            omitted_pid_by_key[ukey] = pid
+
+    enriched_disc = enrich_discrepancy_candidates(res["discrepancies"], reg)
+    for d in enriched_disc:
+        if d.get("issue") == "on registry but not supplied" and d.get("candidate_records"):
+            cand = d["candidate_records"][0]
+            ckey = (norm_name(cand.get("name") or ""), norm_ym(cand.get("dob")))
+            if ckey in omitted_pid_by_key:
+                d["registry_party_id"] = omitted_pid_by_key[ckey]
+
+    st["entity_name_resolved"] = not any(d.get("field") in ("name", "registered_number") for d in enriched_disc)
     st["parties"] = parties
-    st["registry_discrepancies"] = [{**d, "resolved_by": None} for d in res["discrepancies"]]
+    st["registry_discrepancies"] = [{**d, "resolved_by": None} for d in enriched_disc]
     st["ownership"] = res["ownership"]
-    return {"status": "ok", **res}
+    return {"status": "ok", **{k: v for k, v in res.items() if k != "unmatched_registry_individuals"}}
 
 
 def record_verification(party_id: str, outcome: str, evidence_ref: str, tool_context: ToolContext) -> dict:

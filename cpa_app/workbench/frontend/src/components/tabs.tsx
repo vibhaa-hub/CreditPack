@@ -13,6 +13,7 @@ import { useAct } from "../hooks";
 import { useNotify } from "../notify";
 import ActionDialog from "./ActionDialog";
 import { Empty, KV, Section } from "./bits";
+import DiscrepancyDialog from "./DiscrepancyDialog";
 import { EvidenceSources, isSafeHttpUrl } from "./EvidenceSources";
 
 type P = { d: CaseDetail };
@@ -196,7 +197,21 @@ export function EvidenceTab({ d }: P) {
             <TableContainer><Table size="small"><TableHead><TableRow><TableCell>ID</TableCell><TableCell>Name</TableCell><TableCell>Roles</TableCell>
               <TableCell>%</TableCell><TableCell>Identifiers</TableCell></TableRow></TableHead>
               <TableBody>{d.parties.map((x) => (
-                <TableRow key={x.party_id}><TableCell><b>{x.party_id}</b></TableCell><TableCell>{x.name}</TableCell>
+                <TableRow key={x.party_id} sx={{ opacity: x.dismissed ? 0.55 : 1 }}>
+                  <TableCell><b>{x.party_id}</b></TableCell>
+                  <TableCell>
+                    <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap" useFlexGap>
+                      <span>{x.name}</span>
+                      {x.source === "Companies House" && <Chip size="small" variant="outlined" color="info" label="CH registry" />}
+                      {x.dismissed && <Chip size="small" label="dismissed" />}
+                      {!x.dismissed && x.name_resolved === false && <Chip size="small" color="warning" label="name unresolved · sanctions held" />}
+                    </Stack>
+                    {Array.isArray(x.aliases) && x.aliases.length > 0 && (
+                      <Typography variant="caption" color="text.secondary" display="block">
+                        Dealer-supplied alias: {x.aliases.join(", ")}
+                      </Typography>
+                    )}
+                  </TableCell>
                   <TableCell>{x.roles.join(", ")}{!x.individual && x.party_id !== "P-0" && " (corporate)"}</TableCell><TableCell>{x.pct ?? ""}</TableCell>
                   <TableCell><Typography variant="caption">{identifiers(x) || <i>none: identity rests on the name</i>}</Typography></TableCell></TableRow>))}</TableBody></Table></TableContainer>)}
         </Section>
@@ -236,23 +251,25 @@ export function EvidenceTab({ d }: P) {
           ) : (
             <Stack spacing={1.5}>{st.registry_discrepancies.map((x: any, i: number) => (
               <Box key={i}>
-                <Typography variant="body2"><b>{x.field}</b>{x.party_id && ` (${x.party_id})`}: {x.issue} — supplied <i>{x.supplied ?? "—"}</i>, registry <i>{x.registry ?? "—"}</i>{x.officer_id && ` (officer ${x.officer_id})`}</Typography>
-                {x.resolved_by ? <Typography variant="caption" color="success.main">Resolved by {x.resolved_by}: {x.resolution}</Typography>
-                  : p.resolve_discrepancy?.allowed ? (
-                    <ActionDialog button="Resolve" title="Resolve registry discrepancy" submitLabel="Resolve" variant="outlined"
-                      fields={[{ name: "resolution", label: "How it was resolved", required: true, multiline: true }]}
-                      onSubmit={(v) => act.mutateAsync({ action: "resolve_discrepancy", body: { ...v, idx: i, _prereq: d.prereq[`disc:${i}`] } })}>
-                      <Alert severity="info">
-                        {x.field}: supplied “{x.supplied ?? "—"}”, registry “{x.registry ?? "—"}” ({x.issue})
-                        {isSafeHttpUrl(st.registry_record?.verification_url) && (
-                          <Box sx={{ mt: 0.5 }}>
-                            <Link href={st.registry_record.verification_url} target="_blank" rel="noopener noreferrer" underline="hover" variant="caption" sx={{ display: "inline-flex", alignItems: "center", gap: 0.4 }}>
-                              Verify on {st.registry_record.provider ?? "Companies House"} <OpenInNewIcon sx={{ fontSize: 12 }} />
-                            </Link>
-                          </Box>
-                        )}
-                      </Alert>
-                    </ActionDialog>) : <Denied reason={p.resolve_discrepancy?.reason} />}
+                <Typography variant="body2">
+                  <b>{x.field}</b>{x.party_id && ` (${x.party_id})`}{x.registry_party_id && ` [added as ${x.registry_party_id}]`}: {x.issue} — supplied <i>{x.supplied ?? "—"}</i>, registry <i>{x.registry ?? "—"}</i>{x.officer_id && ` (officer ${x.officer_id})`}
+                </Typography>
+                {x.resolved_by ? (
+                  <Typography variant="caption" color="success.main">
+                    Resolved by {x.resolved_by}{x.resolution_mode ? ` (${x.resolution_mode})` : ""}: {x.resolution}
+                    {Array.isArray(x.auto_screened) && x.auto_screened.length > 0 && ` · Auto-screened ${x.auto_screened.join(", ")}`}
+                  </Typography>
+                ) : p.resolve_discrepancy?.allowed ? (
+                  <Box sx={{ mt: 0.5 }}>
+                    <DiscrepancyDialog
+                      discrepancy={x}
+                      party={x.party_id ? d.parties.find((q) => q.party_id === x.party_id) : undefined}
+                      verificationUrl={st.registry_record?.verification_url}
+                      providerName={st.registry_record?.provider}
+                      onSubmit={(payload) => act.mutateAsync({ action: "resolve_discrepancy", body: { ...payload, idx: i, _prereq: d.prereq[`disc:${i}`] } })}
+                    />
+                  </Box>
+                ) : <Denied reason={p.resolve_discrepancy?.reason} />}
               </Box>))}</Stack>)}
         </Section>
       </Grid>

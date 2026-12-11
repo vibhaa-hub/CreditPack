@@ -82,6 +82,15 @@ def _psc_display_name(item: dict[str, Any]) -> tuple[str, bool]:
     return normalise_officer_name(item.get("name") or "", corporate=is_corp), is_corp
 
 
+def _extract_psc_id(item: dict[str, Any]) -> str | None:
+    self_link = str(((item.get("links") or {}).get("self") or "")).strip().rstrip("/")
+    if "/persons-with-significant-control/" in self_link:
+        tail = self_link.rsplit("/", 1)[-1].strip()
+        if tail:
+            return f"PSC-{tail}"
+    return None
+
+
 def _get_optional_json(client: httpx.Client, url: str) -> dict[str, Any]:
     try:
         r = client.get(url)
@@ -91,6 +100,29 @@ def _get_optional_json(client: httpx.Client, url: str) -> dict[str, Any]:
         return {}
     except (httpx.HTTPError, ValueError):
         return {}
+
+
+def _get_paginated_items(client: httpx.Client, endpoint_url: str, *, page_size: int = 100,
+                         max_pages: int = 20) -> list[dict[str, Any]]:
+    """Fetch all pages from a Companies House list endpoint (`items_per_page` + `start_index`)."""
+    all_items: list[dict[str, Any]] = []
+    for page in range(max_pages):
+        start_index = page * page_size
+        sep = "&" if "?" in endpoint_url else "?"
+        url = f"{endpoint_url}{sep}items_per_page={page_size}"
+        if start_index > 0:
+            url = f"{url}&start_index={start_index}"
+        payload = _get_optional_json(client, url)
+        items = [x for x in (payload.get("items") or []) if isinstance(x, dict)]
+        if not items:
+            break
+        all_items.extend(items)
+        total = payload.get("total_results")
+        if len(items) < page_size:
+            break
+        if isinstance(total, int) and (start_index + len(items)) >= total:
+            break
+    return all_items
 
 
 def lookup(registered_number: str, *, transport: httpx.BaseTransport | None = None,
@@ -129,10 +161,8 @@ def lookup(registered_number: str, *, transport: httpx.BaseTransport | None = No
             if not isinstance(profile, dict) or not profile.get("company_name"):
                 return {"record": None, "provider": PROVIDER_NAME, "reason": "invalid_payload"}
 
-            officers_payload = _get_optional_json(client, f"{base}/company/{num}/officers?items_per_page=100")
-            psc_payload = _get_optional_json(
-                client, f"{base}/company/{num}/persons-with-significant-control?items_per_page=100"
-            )
+            officer_items = _get_paginated_items(client, f"{base}/company/{num}/officers")
+            psc_items = _get_paginated_items(client, f"{base}/company/{num}/persons-with-significant-control")
             charges_payload = _get_optional_json(client, f"{base}/company/{num}/charges?items_per_page=100")
             insolvency_payload = _get_optional_json(client, f"{base}/company/{num}/insolvency")
     except (httpx.HTTPError, ValueError):
@@ -141,7 +171,8 @@ def lookup(registered_number: str, *, transport: httpx.BaseTransport | None = No
     directors: list[str] = []
     officers: list[dict[str, Any]] = []
     seen_directors: set[str] = set()
-    for item in officers_payload.get("items") or []:
+    seen_officer_keys: set[tuple[str, str, str]] = set()
+    for item in officer_items:
         if item.get("resigned_on"):
             continue
         role = (item.get("officer_role") or "").lower()
@@ -150,23 +181,39 @@ def lookup(registered_number: str, *, transport: httpx.BaseTransport | None = No
         is_corp = "corporate" in role
         name = normalise_officer_name(item.get("name") or "", corporate=is_corp)
         if name:
-            officers.append(_officer(item, name))
+            off = _officer(item, name)
+            if is_corp:
+                off["corporate"] = True
+            okey = (str(off.get("officer_id") or ""), name.lower(), str(off.get("dob") or ""))
+            if okey not in seen_officer_keys:
+                seen_officer_keys.add(okey)
+                officers.append(off)
         if name and name.lower() not in seen_directors:
             seen_directors.add(name.lower())
             directors.append(name)
 
     shareholders: list[dict[str, Any]] = []
-    seen_pscs: set[str] = set()
-    for item in psc_payload.get("items") or []:
+    seen_pscs: set[tuple[str, str, str]] = set()
+    for item in psc_items:
         if item.get("ceased_on") or item.get("ceased"):
             continue
         name, is_corp = _psc_display_name(item)
-        if not name or name.lower() in seen_pscs:
+        if not name:
             continue
-        seen_pscs.add(name.lower())
+        psc_id = _extract_psc_id(item)
+        dob_raw = item.get("date_of_birth") or {}
+        psc_dob = (
+            f"{int(dob_raw['year']):04d}-{int(dob_raw['month']):02d}"
+            if (not is_corp and dob_raw.get("year") and dob_raw.get("month"))
+            else None
+        )
+        psc_key = (psc_id or "", name.lower(), psc_dob or "")
+        if psc_key in seen_pscs:
+            continue
+        seen_pscs.add(psc_key)
         natures = [str(n) for n in (item.get("natures_of_control") or []) if n]
         band_info = parse_psc_ownership(natures)
-        shareholders.append({
+        sh_entry: dict[str, Any] = {
             "name": name,
             "pct": None,
             "ownership_band": band_info["ownership_band"],
@@ -174,7 +221,15 @@ def lookup(registered_number: str, *, transport: httpx.BaseTransport | None = No
             "pct_max": band_info["pct_max"],
             "natures_of_control": natures,
             "corporate": is_corp,
-        })
+        }
+        if psc_id:
+            sh_entry["officer_id"] = psc_id
+            sh_entry["psc_id"] = psc_id
+        if psc_dob:
+            sh_entry["dob"] = psc_dob
+        if not is_corp and item.get("nationality"):
+            sh_entry["nationality"] = item["nationality"]
+        shareholders.append(sh_entry)
 
     charge_items = charges_payload.get("items") or []
     charges_total = int(charges_payload.get("total_count") or len(charge_items))

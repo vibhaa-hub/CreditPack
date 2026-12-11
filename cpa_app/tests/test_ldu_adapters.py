@@ -378,3 +378,113 @@ def test_not_found_records_blocking_discrepancy_and_checks_by_party_id(store, mo
     reg = {r["party_id"] + "/" + r["check"]: r for r in t.check_register(ctx)["register"]}
     assert reg["P-0/sanctions"]["status"] == "complete"
     assert reg["P-0/sanctions"]["list_version"] == "UKSL-2026-12-01"
+
+
+def test_companies_house_paginates_beyond_100_officers_and_extracts_psc_identifiers(monkeypatch):
+    companies_house.clear_cache()
+    monkeypatch.setenv("COMPANIES_HOUSE_API_KEY", "test-free-key")
+    page1_officers = [
+        {"name": f"RESIGNED, Officer {i}", "officer_role": "director", "resigned_on": "2020-01-01"}
+        for i in range(100)
+    ]
+    page2_officers = [
+        {"name": "PAGE TWO, Active Director", "officer_role": "director",
+         "date_of_birth": {"month": 9, "year": 1978}, "nationality": "British",
+         "links": {"officer": {"appointments": "/officers/PG2OFF99/appointments"}}},
+    ]
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        path = req.url.path
+        start = int(req.url.params.get("start_index", "0"))
+        if path == "/company/11223344":
+            return httpx.Response(200, json={"company_name": "PAGINATED MOTORS LTD", "company_number": "11223344",
+                                             "company_status": "active", "type": "ltd"})
+        if path == "/company/11223344/officers":
+            items = page1_officers if start == 0 else page2_officers
+            return httpx.Response(200, json={"total_results": 101, "items": items})
+        if path == "/company/11223344/persons-with-significant-control":
+            return httpx.Response(200, json={"total_results": 1, "items": [{
+                "name": "Ms Sarah Louise Connor",
+                "name_elements": {"forename": "Sarah", "middle_name": "Louise", "surname": "Connor"},
+                "kind": "individual-person-with-significant-control",
+                "date_of_birth": {"month": 5, "year": 1982},
+                "nationality": "British",
+                "links": {"self": "/company/11223344/persons-with-significant-control/individual/pscAbc77"},
+                "natures_of_control": ["ownership-of-shares-50-to-75-percent"],
+            }]})
+        return httpx.Response(404, json={})
+
+    rec = companies_house.lookup("11223344", transport=httpx.MockTransport(handler))["record"]
+    assert rec["directors"] == ["Active Director Page Two"]
+    assert rec["officers"][0]["officer_id"] == "PG2OFF99" and rec["officers"][0]["dob"] == "1978-09"
+    psc = rec["shareholders"][0]
+    assert psc["name"] == "Sarah Louise Connor" and psc["psc_id"] == "PSC-pscAbc77"
+    assert psc["dob"] == "1982-05" and psc["nationality"] == "British"
+
+
+def test_uk_sanctions_v2_dobs_nationalities_entity_type_aliases_and_schema_upgrade(tmp_path):
+    import sqlite3
+
+    # Pre-seed a v1 SQLite database without schema_version == "2" to verify automatic upgrade
+    v1_db = tmp_path / "uk_sanctions.sqlite3"
+    conn = sqlite3.connect(str(v1_db))
+    conn.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    conn.execute("INSERT INTO meta VALUES ('list_version', 'UKSL-OLD'), ('fetched_at', '9999999999')")
+    conn.commit()
+    conn.close()
+
+    xml_v2 = b"""<?xml version="1.0" encoding="utf-8"?>
+    <Designations>
+      <DateGenerated>05/12/2026</DateGenerated>
+      <Designation>
+        <UniqueID>RUS0101</UniqueID>
+        <OFSIGroupID>15001</OFSIGroupID>
+        <Names>
+          <Name><Name1>ROBERT</Name1><Name2>THOMAS</Name2><Name6>FORRESTER</Name6><NameType>Primary Name</NameType></Name>
+        </Names>
+        <IndividualDetails>
+          <DOBs><DOB>15/11/1984</DOB></DOBs>
+          <Nationalities><Nationality>Russian</Nationality></Nationalities>
+        </IndividualDetails>
+        <RegimeName>Russia (Sanctions) Regulations</RegimeName>
+        <IndividualEntityShip>Individual</IndividualEntityShip>
+        <SanctionsImposed>Asset freeze</SanctionsImposed>
+      </Designation>
+      <Designation>
+        <UniqueID>RUS0202</UniqueID>
+        <OFSIGroupID>15002</OFSIGroupID>
+        <Names>
+          <Name><Name6>JOHN SMITH TRADING</Name6><NameType>Primary Name</NameType></Name>
+          <Name><Name6>John Smith</Name6><NameType>Alias</NameType></Name>
+        </Names>
+        <RegimeName>Russia (Sanctions) Regulations</RegimeName>
+        <IndividualEntityShip>Entity</IndividualEntityShip>
+        <SanctionsImposed>Asset freeze</SanctionsImposed>
+      </Designation>
+    </Designations>
+    """
+    tr = httpx.MockTransport(lambda req: httpx.Response(200, content=xml_v2))
+
+    # 1. Namesake born 1966-02 vs designated person born 15/11/1984 -> ruled out by DOB
+    r_diff_dob = adapters.screen(
+        lambda party, identity=None: uk_sanctions.lookup(party, identity=identity, transport=tr, cache_folder=tmp_path, now_fn=lambda: 1000.0),
+        {"party": {"name": "Robert Thomas Forrester", "aliases": ["Robbert Forester"], "dob": "1966-02", "individual": True}},
+    )
+    assert r_diff_dob["result"] == "clear" and r_diff_dob["matched_on"] == ["name", "dob differs"]
+    assert r_diff_dob["list_version"] == "UKSL-2026-12-05"  # v1 DB was automatically rebuilt to v2
+
+    # 2. Matching DOB (1984-11) or alias match -> potential_match retaining DOB & nationality
+    r_same_dob = adapters.screen(
+        lambda party, identity=None: uk_sanctions.lookup(party, identity=identity, transport=tr, cache_folder=tmp_path, now_fn=lambda: 1005.0),
+        {"party": {"name": "Unlisted Official Name", "aliases": ["Robert Thomas Forrester"], "dob": "1984-11-15", "individual": True}},
+    )
+    assert r_same_dob["result"] == "potential_match" and r_same_dob["matched_on"] == ["name", "dob"]
+    assert r_same_dob["matches"][0]["dobs"] == ["1984-11-15"]
+    assert r_same_dob["matches"][0]["nationalities"] == ["Russian"]
+
+    # 3. Individual named "John Smith" does NOT match Entity alias "John Smith"
+    r_ind_vs_ent = adapters.screen(
+        lambda party, identity=None: uk_sanctions.lookup(party, identity=identity, transport=tr, cache_folder=tmp_path, now_fn=lambda: 1010.0),
+        {"party": {"name": "John Smith", "individual": True}},
+    )
+    assert r_ind_vs_ent["result"] == "clear"

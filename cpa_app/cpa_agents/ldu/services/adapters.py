@@ -11,6 +11,7 @@ records which identifiers were sent and what the match rested on.
                                 Requests over the limit wait for a token instead of reaching the provider."""
 import asyncio
 import importlib
+import inspect
 import os
 import threading
 import time
@@ -30,12 +31,35 @@ def companies_house(registered_number: str) -> dict:
     return _companies_house.lookup(registered_number)
 
 
-def sanctions(party: str) -> dict:
-    return _uk_sanctions.lookup(party)
+def sanctions(party: str, identity: dict | None = None) -> dict:
+    return _uk_sanctions.lookup(party, identity=identity)
 
 
-def adverse_media(party: str, registered_number: str = "") -> dict:
-    return _adverse_media.lookup(party, registered_number=registered_number)
+def adverse_media(party: str, registered_number: str = "", identity: dict | None = None) -> dict:
+    base = _adverse_media.lookup(party, registered_number=registered_number)
+    aliases = [str(a).strip() for a in ((identity or {}).get("aliases") or []) if a and str(a).strip()]
+    extra_names = [a for a in aliases if a.lower() != (party or "").strip().lower()]
+    if not extra_names or base.get("result") == "unavailable":
+        return base
+    hits = list(base.get("hits") or [])
+    seen = {(h.get("source"), h.get("url") or h.get("title")) for h in hits}
+    sources = list(base.get("sources_searched") or [])
+    for alias in extra_names[:2]:
+        sub = _adverse_media.lookup(alias, registered_number="")
+        for s in sub.get("sources_searched") or []:
+            if s not in sources:
+                sources.append(s)
+        for h in sub.get("hits") or []:
+            k = (h.get("source"), h.get("url") or h.get("title"))
+            if k not in seen:
+                seen.add(k)
+                hits.append(h)
+    return {
+        **base,
+        "result": "potential_match" if hits else "clear",
+        "sources_searched": sources,
+        "hits": hits[:6],
+    }
 
 
 # ---------- party identity around screening providers ----------
@@ -47,24 +71,52 @@ def _identity(party) -> dict:
     return {"name": party} if isinstance(party, str) else dict(party or {})
 
 
+def _accepts_identity(fn) -> bool:
+    try:
+        params = inspect.signature(fn).parameters
+        return "identity" in params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+    except (TypeError, ValueError):
+        return False
+
+
 def screen(fn, params: dict) -> dict:
-    """Call a screening provider with the party's name, then judge its matches by date of birth. A
-    match whose listed date of birth (YYYY-MM) differs from the party's is another person; with no
-    date of birth on either side, the name match stands and a person must disposition it."""
+    """Call a screening provider with the party's identity, filter by entity/individual type, and
+    judge matches by date of birth across YYYY-MM-DD / YYYY-MM / YYYY precision. A match whose
+    listed date(s) of birth all conflict with the party's DOB is another person; with no DOB on
+    either side, the name match stands and a person must disposition it."""
     who = _identity(params.get("party"))
     sent = sorted(k for k, v in who.items() if v)
-    r = dict(fn(**{**params, "party": who.get("name") or ""}))
+    call_kwargs = {k: v for k, v in params.items() if k != "party"}
+    call_kwargs["party"] = who.get("name") or ""
+    if _accepts_identity(fn):
+        call_kwargs["identity"] = who
+    r = dict(fn(**call_kwargs))
     key = "matches" if "matches" in r else "hits"
-    found, dob = r.get(key) or [], who.get("dob")
+    found = list(r.get(key) or [])
+    dob = who.get("dob")
+    ind = who["individual"] if "individual" in who and who["individual"] is not None else None
+
+    if r.get("dob_excluded"):
+        return {k: v for k, v in {**r, key: [], "result": "clear", "matched_on": ["name", "dob differs"],
+                                  "identifiers_sent": sent}.items() if k != "dob_excluded"}
     if r.get("result") in ("clear", "unavailable"):
         return {**r, "matched_on": [], "identifiers_sent": sent}
-    if dob and any(m.get("dob") for m in found):
-        same = [m for m in found if not m.get("dob") or str(m["dob"])[:7] == str(dob)[:7]]
+
+    if ind is not None and any(m.get("entity_type") for m in found):
+        found = [m for m in found if not _uk_sanctions.type_conflicts(ind, m.get("entity_type"))]
+        if not found:
+            return {**r, key: [], "result": "clear", "matched_on": [], "identifiers_sent": sent}
+
+    def _m_dobs(m: dict) -> list[str]:
+        return list(m.get("dobs") or ([m["dob"]] if m.get("dob") else []))
+
+    if dob and any(_m_dobs(m) for m in found):
+        same = [m for m in found if not _uk_sanctions.dobs_conflict(dob, _m_dobs(m))]
         if not same:
             return {**r, key: [], "result": "clear", "matched_on": ["name", "dob differs"], "identifiers_sent": sent}
-        on = ["name", "dob"] if any(m.get("dob") for m in same) else ["name"]
+        on = ["name", "dob"] if any(_m_dobs(m) for m in same) else ["name"]
         return {**r, key: same, "matched_on": on, "identifiers_sent": sent}
-    return {**r, "matched_on": ["name"], "identifiers_sent": sent}
+    return {**r, key: found, "matched_on": ["name"], "identifiers_sent": sent}
 
 
 def _call(provs: dict, provider: str, params: dict) -> dict:

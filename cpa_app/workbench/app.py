@@ -50,12 +50,12 @@ def waiting_on(st: dict) -> list[dict]:
     """What is waiting on which human role (the exception queue)."""
     w = []
     for h in st.get("hits_open") or []:
-        w.append(("financial_crime_analyst", f"Disposition {h.get('result')} for {h.get('party')} / {h.get('check')}", "checks"))
+        w.append(("financial_crime_analyst", f"Disposition {h.get('result')} for {h.get('party_name') or h.get('party')} / {h.get('check')}", "checks"))
     if st.get("gate_status") and not st.get("cra_recorded_by"):
         w.append(("onboarding_analyst", "Record the CRA outcome", "checks"))
     for d in st.get("registry_discrepancies") or []:
         if not d.get("resolved_by"):
-            w.append(("account_manager", f"Resolve registry discrepancy: {d.get('field')}", "evidence"))
+            w.append(("onboarding_analyst", f"Resolve registry discrepancy: {d.get('field')}", "evidence"))
     if st.get("financial_statement_versions") or st.get("financial_statements"):
         for it in reconcile.run(st, load_policy()):
             if it["severity"] == "BLOCK" and not it["explained"]:

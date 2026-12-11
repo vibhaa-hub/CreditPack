@@ -20,7 +20,11 @@ export type RegisterLine = {
 /** A party to the case. party_id is the identity; the name is for display (namesakes share it). */
 export type Party = {
   party_id: string; name: string; roles: string[]; individual: boolean; pct?: number | null;
-  dob?: string; nationality?: string; address?: string; ch_officer_id?: string; company_number?: string; source?: string
+  dob?: string; nationality?: string; address?: string; ch_officer_id?: string; company_number?: string; source?: string;
+  aliases?: string[]; name_resolved?: boolean | null; dismissed?: boolean; identity_evidence_ref?: string;
+};
+export type RegistryCandidate = {
+  name: string; role?: string; officer_id?: string; psc_id?: string; dob?: string; nationality?: string; ownership_band?: string;
 };
 export type Gate = {
   result: "PASS" | "ADVISORY" | "BLOCK"; deciding_rule: string; gaps: Gap[]; advisories: Gap[];

@@ -5,11 +5,13 @@ import hashlib
 import json
 from datetime import date
 
+from cpa_agents.ldu.services import adapters
 from cpa_agents.rules import checks as ch
 from cpa_agents.rules import parties as P
 from cpa_agents.rules import reconcile
 from cpa_agents.rules.gate import evaluate
 from cpa_agents.rules.policy import load_policy
+from cpa_agents.rules.registry import norm_name, norm_ym, official_record_for_officer_id
 from cpa_agents.store import get_store
 from cpa_agents.store.runtime import raise_credit_query, record_human_decision, resolve_credit_query
 
@@ -37,7 +39,9 @@ def prerequisites(action: str, st: dict, **kw) -> dict:
         return {"duplicate": dup, "parties": [P.find(st, pid) for pid in dup["party_ids"]],
                 "checks": [c for c in st.get("checks") or [] if c.get("party_id") in dup["party_ids"]]}
     if action == "resolve_discrepancy":
-        return {"discrepancy": (st.get("registry_discrepancies") or [])[int(kw["idx"])],
+        disc_item = (st.get("registry_discrepancies") or [])[int(kw["idx"])]
+        return {"discrepancy": disc_item,
+                "party": P.find(st, disc_item.get("party_id")) if disc_item.get("party_id") else None,
                 "registry_record": st.get("registry_record")}
     if action == "explain_difference":
         item = next(i for i in reconcile.run(st, load_policy()) if i["key"] == kw["key"])
@@ -152,14 +156,204 @@ class Gates:
 
     # ---------- entity ----------
     async def _resolve_discrepancy(self, sid, user, role, st, f):
-        if not (f.get("resolution") or "").strip():
+        resolution = (f.get("resolution") or "").strip()
+        if not resolution:
             return False, "a resolution is required (BR-D01)"
-        disc = list(st.get("registry_discrepancies") or [])
+        disc = [dict(x) for x in (st.get("registry_discrepancies") or [])]
         i = int(f["idx"])
-        disc[i] = {**disc[i], "resolved_by": actor(user, role), "resolution": f["resolution"].strip()}
-        await self._decide(sid, user, role, {"registry_discrepancies": disc},
-                           f"registry discrepancy resolved: {disc[i]['field']}")
-        return True, "discrepancy resolved"
+        if disc[i].get("resolved_by"):
+            return False, "this registry discrepancy is already resolved"
+
+        who = actor(user, role)
+        as_at = date.today().isoformat()
+        target = disc[i]
+        pid = target.get("party_id")
+        parties = [dict(p) for p in (st.get("parties") or [])]
+        party_seq = int(st.get("party_seq") or 0)
+        p_idx = next((ix for ix, x in enumerate(parties) if x.get("party_id") == pid), None) if pid else None
+        candidates = list(target.get("candidate_records") or [])
+        reg = st.get("registry_record") or {}
+        parties_to_screen: list[dict] = []
+
+        def _ensure_unchosen_candidates_added(chosen_officer_id: str | None = None):
+            nonlocal party_seq
+            for cand in candidates:
+                cid = cand.get("officer_id")
+                cname = (cand.get("name") or "").strip()
+                if not cname:
+                    continue
+                if chosen_officer_id and cid and str(cid).upper() == str(chosen_officer_id).upper():
+                    continue
+                already = any(
+                    (cid and p.get("ch_officer_id") and str(p["ch_officer_id"]).upper() == str(cid).upper())
+                    or (not p.get("dismissed")
+                        and norm_name(p.get("name") or "") == norm_name(cname)
+                        and norm_ym(p.get("dob")) == norm_ym(cand.get("dob")))
+                    for p in parties
+                )
+                if already:
+                    continue
+                raw_off = official_record_for_officer_id(reg, cid) if cid else None
+                if raw_off and raw_off.get("corporate"):
+                    continue
+                new_pid, party_seq = P.next_id({"party_seq": party_seq, "parties": parties})
+                new_party: dict = {
+                    "party_id": new_pid,
+                    "name": cname,
+                    "roles": [cand.get("role") or ("shareholder" if target.get("field") == "shareholder" else "director")],
+                    "pct": None,
+                    "individual": True,
+                    "source": "Companies House",
+                    "name_resolved": True,
+                }
+                if cid:
+                    new_party["ch_officer_id"] = cid
+                if cand.get("dob"):
+                    new_party["dob"] = cand["dob"]
+                if cand.get("nationality"):
+                    new_party["nationality"] = cand["nationality"]
+                parties.append(new_party)
+                parties_to_screen.append(new_party)
+
+        mode = (f.get("mode") or "").strip()
+        if p_idx is not None:
+            party = parties[p_idx]
+            if not mode:
+                if candidates:
+                    mode = "adopt_ch"
+                elif party.get("name_resolved") is True:
+                    mode = "acknowledge"
+                else:
+                    mode = "manual_evidence"
+
+            if mode == "adopt_ch":
+                if not candidates:
+                    return False, "no Companies House candidate record available; use manual identity entry with evidence or dismiss"
+                cand = None
+                if f.get("candidate_officer_id"):
+                    want = str(f["candidate_officer_id"]).strip().upper()
+                    cand = next((c for c in candidates if str(c.get("officer_id") or "").upper() == want), None)
+                if cand is None:
+                    try:
+                        c_idx = int(f.get("candidate_idx", 0))
+                        cand = candidates[c_idx]
+                    except (TypeError, ValueError, IndexError):
+                        return False, "select a valid Companies House candidate record"
+                raw_off = official_record_for_officer_id(reg, cand.get("officer_id") or "") or cand
+                prev_name = (party.get("name") or "").strip()
+                official_name = (raw_off.get("name") or cand.get("name") or prev_name).strip()
+                aliases = list(party.get("aliases") or [])
+                if prev_name and prev_name != official_name and prev_name not in aliases:
+                    aliases.append(prev_name)
+                if aliases:
+                    party["aliases"] = aliases
+                party["name"] = official_name
+                if raw_off.get("dob") or cand.get("dob"):
+                    party["dob"] = raw_off.get("dob") or cand.get("dob")
+                if raw_off.get("nationality") or cand.get("nationality"):
+                    party["nationality"] = raw_off.get("nationality") or cand.get("nationality")
+                if cand.get("officer_id"):
+                    party["ch_officer_id"] = cand["officer_id"]
+                party["name_resolved"] = True
+                party["resolved_by_analyst"] = who
+                party["resolution_mode"] = "adopt_ch"
+                parties_to_screen.append(party)
+                _ensure_unchosen_candidates_added(cand.get("officer_id"))
+
+            elif mode == "manual_evidence":
+                official_name = (f.get("official_name") or "").strip()
+                evidence_ref = (f.get("evidence_ref") or "").strip()
+                if not official_name or not evidence_ref:
+                    return False, "official full name and documentary evidence reference are required for manual identity resolution"
+                prev_name = (party.get("name") or "").strip()
+                aliases = list(party.get("aliases") or [])
+                if prev_name and prev_name != official_name and prev_name not in aliases:
+                    aliases.append(prev_name)
+                if aliases:
+                    party["aliases"] = aliases
+                party["name"] = official_name
+                if (f.get("dob") or "").strip():
+                    party["dob"] = f["dob"].strip()
+                if (f.get("nationality") or "").strip():
+                    party["nationality"] = f["nationality"].strip()
+                party["identity_evidence_ref"] = evidence_ref
+                party["name_resolved"] = True
+                party["resolved_by_analyst"] = who
+                party["resolution_mode"] = "manual_evidence"
+                parties_to_screen.append(party)
+                _ensure_unchosen_candidates_added(None)
+
+            elif mode == "dismiss":
+                party["dismissed"] = True
+                party["dismissed_by"] = who
+                party["dismissed_reason"] = resolution
+                party["resolution_mode"] = "dismiss"
+                _ensure_unchosen_candidates_added(None)
+
+            elif mode == "acknowledge":
+                pass
+            else:
+                return False, "mode must be adopt_ch, manual_evidence, or dismiss"
+
+        elif mode == "dismiss" and target.get("registry_party_id"):
+            rp_idx = next((ix for ix, x in enumerate(parties) if x.get("party_id") == target["registry_party_id"]), None)
+            if rp_idx is not None:
+                parties[rp_idx]["dismissed"] = True
+                parties[rp_idx]["dismissed_by"] = who
+                parties[rp_idx]["dismissed_reason"] = resolution
+
+        disc[i] = {
+            **target,
+            "resolved_by": who,
+            "resolution": resolution,
+            **({"resolution_mode": mode} if mode else {}),
+        }
+
+        delta: dict = {"registry_discrepancies": disc}
+        if parties != (st.get("parties") or []):
+            delta["parties"] = parties
+            if party_seq != int(st.get("party_seq") or 0):
+                delta["party_seq"] = party_seq
+
+        # Immediately run deterministic UK Sanctions & Adverse Media screening for newly resolved parties
+        auto_screened_ids: list[str] = []
+        if parties_to_screen:
+            checklist = st.get("checklist") or {"checks": "R", "media": "R"}
+            checks_list = list(st.get("checks") or [])
+            hits_list = list(st.get("hits_open") or [])
+            pending_list = list(st.get("pending_human") or [])
+            open_hit_keys = {(h.get("party_id"), h.get("check")) for h in hits_list}
+            for sp in parties_to_screen:
+                if sp.get("dismissed") or not sp.get("name_resolved"):
+                    continue
+                new_chks, new_hits = ch.run_automated_screening_for_party(
+                    sp, checklist, adapters.lookup, who, as_at
+                )
+                if new_chks:
+                    checks_list.extend(new_chks)
+                    auto_screened_ids.append(sp["party_id"])
+                for nh in new_hits:
+                    hk = (nh["party_id"], nh["check"])
+                    if hk not in open_hit_keys:
+                        open_hit_keys.add(hk)
+                        hits_list.append(nh)
+                    item = f"hit disposition: {P.label(sp)}/{nh['check']}"
+                    if item not in pending_list:
+                        pending_list.append(item)
+            delta["checks"] = checks_list
+            delta["hits_open"] = hits_list
+            delta["pending_human"] = pending_list
+            if auto_screened_ids:
+                disc[i]["auto_screened"] = auto_screened_ids
+
+        label = f"registry discrepancy resolved: {disc[i]['field']}"
+        if auto_screened_ids:
+            label += f" (auto-screened {', '.join(auto_screened_ids)})"
+        await self._decide(sid, user, role, delta, label)
+        msg = "discrepancy resolved"
+        if auto_screened_ids:
+            msg += f"; UK Sanctions and Adverse Media checks completed for {', '.join(auto_screened_ids)}"
+        return True, msg
 
     async def _resolve_duplicate_party(self, sid, user, role, st, f):
         """Case owner: two same-name parties are different people ('distinct'), or one ('merge')."""

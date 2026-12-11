@@ -10,7 +10,7 @@ bureau, screening and KYC data. This module is the one place that decides "same 
 Same party only on: an explicit party ID, an equal officer ID or company number, or an equal name
 plus an equal date of birth. A shared name alone never merges; it raises a possible duplicate for the
 case owner to resolve (confirm distinct, or merge)."""
-from .registry import norm_name
+from .registry import norm_name, norm_ym
 
 ENTITY_ID = "P-0"
 IDENTIFIERS = ("dob", "ch_officer_id", "company_number")      # differing values = different parties
@@ -19,7 +19,8 @@ DETAILS = ("nationality", "address")                          # informative; nev
 
 def entity(state: dict) -> dict:
     return {"party_id": ENTITY_ID, "name": state.get("dealer_name") or "dealer entity", "roles": ["entity"],
-            "individual": False, "company_number": state.get("registered_number"), "source": "case registration"}
+            "individual": False, "company_number": state.get("registered_number"), "source": "case registration",
+            "name_resolved": state.get("entity_name_resolved", True)}
 
 
 def party_list(state: dict) -> list[dict]:
@@ -47,13 +48,41 @@ def unknown(state: dict, party_id: str) -> dict:
             "parties": roster(state)}
 
 
+def _dob_same(a_val, b_val) -> bool:
+    aym, bym = norm_ym(a_val), norm_ym(b_val)
+    if not aym or not bym or aym != bym:
+        return False
+    sa, sb = str(a_val).strip(), str(b_val).strip()
+    if len(sa) >= 10 and len(sb) >= 10 and sa[4:5] == "-" and sb[4:5] == "-":
+        return sa[:10] == sb[:10]
+    return True
+
+
+def _dob_conflicts(a_val, b_val) -> bool:
+    if not a_val or not b_val:
+        return False
+    return not _dob_same(a_val, b_val)
+
+
 def _conflicts(a: dict, b: dict) -> list[str]:
-    return [f"{k}: {a[k]} vs {b[k]}" for k in IDENTIFIERS
-            if a.get(k) and b.get(k) and str(a[k]).strip().upper() != str(b[k]).strip().upper()]
+    out: list[str] = []
+    for k in IDENTIFIERS:
+        if not (a.get(k) and b.get(k)):
+            continue
+        if k == "dob":
+            if _dob_conflicts(a[k], b[k]):
+                out.append(f"{k}: {a[k]} vs {b[k]}")
+        elif str(a[k]).strip().upper() != str(b[k]).strip().upper():
+            out.append(f"{k}: {a[k]} vs {b[k]}")
+    return out
 
 
 def _same(a: dict, b: dict, key: str) -> bool:
-    return bool(a.get(key)) and bool(b.get(key)) and str(a[key]).strip().upper() == str(b[key]).strip().upper()
+    if not (a.get(key) and b.get(key)):
+        return False
+    if key == "dob":
+        return _dob_same(a[key], b[key])
+    return str(a[key]).strip().upper() == str(b[key]).strip().upper()
 
 
 def resolve(parties: list[dict], cand: dict) -> dict:

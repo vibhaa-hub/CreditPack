@@ -93,6 +93,11 @@ def test_manual_alternative_needs_evidence_and_counts_when_complete():
     full = {**bare, "performed_by": "analyst-7", "evidence_ref": "doc-55", "tool_used": "manual register search"}
     assert _status([full])["aml"] == {**_status([full])["aml"], "status": "complete", "manual": True}
 
+    # Agent-performed records can NEVER satisfy manual completion (`complete · manual`)
+    agent_manual = {**bare, "performed_by": "dd_identity_agent", "evidence_ref": "REQ-092 manual required", "tool_used": "none"}
+    assert "manual check cannot be performed by an agent" in ch.validate_manual(agent_manual)
+    assert _status([agent_manual])["aml"]["status"] == "open"
+
 
 def test_cra_must_be_recorded():
     assert _status([], cra=False)["cra"]["status"] == "outstanding"

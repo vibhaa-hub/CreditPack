@@ -209,8 +209,11 @@ def test_hit_disposition_and_discrepancy(app):
     d = detail(am, sid)
     assert d["state"]["hits_open"] == [] and d["state"]["hit_dispositions"][0]["party_id"] == "P-1"
     assert [p["party_id"] for p in d["parties"]] == ["P-0", "P-1"]
-    r = act(am, sid, "resolve_discrepancy", idx=0, resolution="director resigned", _prereq=detail(am, sid)["prereq"]["disc:0"])
-    assert r.json()["ok"] and detail(am, sid)["state"]["registry_discrepancies"][0]["resolved_by"].startswith("Jane Smith")
+    assert act(am, sid, "resolve_discrepancy", idx=0, resolution="director resigned",
+               _prereq=detail(am, sid)["prereq"]["disc:0"]).status_code == 403
+    ob = login(app, "ob4")
+    r = act(ob, sid, "resolve_discrepancy", idx=0, resolution="director resigned", _prereq=detail(ob, sid)["prereq"]["disc:0"])
+    assert r.json()["ok"] and detail(am, sid)["state"]["registry_discrepancies"][0]["resolved_by"].startswith("Onboarding Four")
 
 
 def _seed_namesakes(app, sid, dob2=None):
@@ -324,3 +327,120 @@ def test_samples_list_and_open(app):
     d = detail(am, sid)
     assert len(d["state"]["documents"]) == 6 and "Acme Motors Ltd" in d["request_text"]      # incl. the iXBRL filing
     assert d["state"]["case_id"].startswith("CASE-")
+
+
+def test_onboarding_analyst_three_mode_discrepancy_resolution_and_auto_screening(app):
+    from cpa_agents.store.runtime import record_human_decision
+
+    U.add_user("wm1", "Wholesale One", ["wholesale_manager"], PW)
+    am = login(app, "jsmith")
+    wm = login(app, "wm1")
+    ob = login(app, "ob4")
+    sid = open_case(am, run=False)
+
+    async def seed():
+        await record_human_decision(app.state.sessions, "cpa", "workbench", sid, "seed", {
+            "case_id": "CASE-3M",
+            "owner": "Jane Smith",
+            "checklist": {"checks": "R", "media": "R", "cra": "R"},
+            "registry_record": {
+                "provider": "Companies House",
+                "status": "active",
+                "entity": {"name": "Vertu Motors plc", "registered_number": "05984855"},
+                "officers": [
+                    {"name": "Robert Thomas Forrester", "officer_id": "CH-RF-1", "dob": "1966-02",
+                     "nationality": "British", "role": "director"},
+                ],
+            },
+            "parties": [
+                {"party_id": "P-1", "name": "Robbert Forester", "roles": ["director"], "individual": True,
+                 "source": "form", "name_resolved": False},
+                {"party_id": "P-2", "name": "Minority Holder", "roles": ["shareholder"], "pct": 10,
+                 "individual": True, "source": "form", "name_resolved": False},
+                {"party_id": "P-3", "name": "Listed In Error", "roles": ["director"], "individual": True,
+                 "source": "form", "name_resolved": False},
+            ],
+            "registry_discrepancies": [
+                {
+                    "field": "director",
+                    "supplied": "Robbert Forester",
+                    "registry": "Robert Thomas Forrester",
+                    "issue": "potential name match on registry (Robert Thomas Forrester): confirm official full name",
+                    "party_id": "P-1",
+                    "officer_id": "CH-RF-1",
+                    "candidate_records": [
+                        {"name": "Robert Thomas Forrester", "officer_id": "CH-RF-1", "dob": "1966-02",
+                         "nationality": "British", "role": "director"},
+                    ],
+                    "resolved_by": None,
+                },
+                {
+                    "field": "shareholder",
+                    "supplied": "Minority Holder",
+                    "registry": None,
+                    "issue": "supplied but not on registry",
+                    "party_id": "P-2",
+                    "officer_id": None,
+                    "resolved_by": None,
+                },
+                {
+                    "field": "director",
+                    "supplied": "Listed In Error",
+                    "registry": None,
+                    "issue": "supplied but not on registry",
+                    "party_id": "P-3",
+                    "officer_id": None,
+                    "resolved_by": None,
+                },
+            ],
+        }, "seed")
+
+    with TestClient(app) as tc:
+        tc.portal.call(seed)
+
+    # Discrepancies route to Onboarding Analyst's queue, never Account Manager's queue
+    ob_queue = [i["item"] for i in ob.get("/api/queue").json()["items"]]
+    am_queue = [i["item"] for i in am.get("/api/queue").json()["items"]]
+    assert any("Resolve registry discrepancy" in i for i in ob_queue)
+    assert not any("Resolve registry discrepancy" in i for i in am_queue)
+
+    # Both Account Manager and Wholesale Manager are strictly refused (HTTP 403 + access_denied)
+    prereq0 = detail(ob, sid)["prereq"]["disc:0"]
+    assert act(am, sid, "resolve_discrepancy", idx=0, mode="adopt_ch", resolution="ok", _prereq=prereq0).status_code == 403
+    assert act(wm, sid, "resolve_discrepancy", idx=0, mode="adopt_ch", resolution="ok", _prereq=prereq0).status_code == 403
+
+    # Mode A (adopt_ch): copies read-only Companies House fields, preserves alias, and auto-screens immediately
+    r_a = act(ob, sid, "resolve_discrepancy", idx=0, mode="adopt_ch", candidate_idx=0,
+              resolution="Confirmed against Companies House appointment", _prereq=prereq0)
+    assert r_a.json()["ok"], r_a.text
+    d_after_a = detail(ob, sid)
+    p1 = next(p for p in d_after_a["state"]["parties"] if p["party_id"] == "P-1")
+    assert p1["name"] == "Robert Thomas Forrester" and p1["dob"] == "1966-02"
+    assert p1["nationality"] == "British" and p1["ch_officer_id"] == "CH-RF-1"
+    assert p1["aliases"] == ["Robbert Forester"] and p1["name_resolved"] is True
+    p1_checks = {c["check"]: c for c in d_after_a["state"]["checks"] if c["party_id"] == "P-1"}
+    assert "sanctions" in p1_checks and "adverse_media" in p1_checks
+    assert p1_checks["sanctions"]["screened_name"] == "Robert Thomas Forrester"
+
+    # Mode B (manual_evidence): refuses without documentary evidence_ref, succeeds with evidence & auto-screens
+    prereq1 = detail(ob, sid)["prereq"]["disc:1"]
+    r_b_fail = act(ob, sid, "resolve_discrepancy", idx=1, mode="manual_evidence",
+                   official_name="Minority Holder Legal", evidence_ref="", resolution="verified", _prereq=prereq1)
+    assert r_b_fail.status_code == 400 and "evidence" in r_b_fail.json()["error"].lower()
+    r_b = act(ob, sid, "resolve_discrepancy", idx=1, mode="manual_evidence",
+              official_name="Minority Holder Legal", dob="1988-07", nationality="British",
+              evidence_ref="Passport scan doc-2 p.1", resolution="Minority <25% owner verified via passport",
+              _prereq=prereq1)
+    assert r_b.json()["ok"], r_b.text
+    d_after_b = detail(ob, sid)
+    p2_checks = {c["check"]: c for c in d_after_b["state"]["checks"] if c["party_id"] == "P-2"}
+    assert "sanctions" in p2_checks and "adverse_media" in p2_checks
+
+    # Mode C (dismiss): excludes non-party from mandatory check register lines
+    prereq2 = detail(ob, sid)["prereq"]["disc:2"]
+    r_c = act(ob, sid, "resolve_discrepancy", idx=2, mode="dismiss",
+              resolution="Resigned in 2021, listed on dealer form by mistake", _prereq=prereq2)
+    assert r_c.json()["ok"], r_c.text
+    d_final = detail(ob, sid)
+    reg_parties = {line["party_id"] for line in d_final["gate"]["check_register"]}
+    assert "P-1" in reg_parties and "P-2" in reg_parties and "P-3" not in reg_parties
