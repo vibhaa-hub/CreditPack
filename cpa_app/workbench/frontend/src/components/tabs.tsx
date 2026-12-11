@@ -1,363 +1,292 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 import {
   Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Chip, FormControlLabel, Grid2 as Grid,
-  LinearProgress, Link, List, ListItem, ListItemText, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead,
-  TableRow, TextField, Typography
+  LinearProgress, Link, List, ListItem, ListItemIcon, ListItemText, Stack, Switch, Table, TableBody, TableCell,
+  TableContainer, TableHead, TableRow, TextField, Typography
 } from "@mui/material";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import ErrorIcon from "@mui/icons-material/Error";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
+import RadioButtonUncheckedIcon from "@mui/icons-material/RadioButtonUnchecked";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
-import { api, fmtMoney, label, type CaseDetail, type Party } from "../api";
-import { useAct } from "../hooks";
+import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
+import { api, docUrl, fmtMoney, label, packUrl, type CaseDetail, type Gap, type Party } from "../api";
+import { useAct, useMe } from "../hooks";
 import { useNotify } from "../notify";
-import ActionDialog from "./ActionDialog";
-import { Empty, KV, Section } from "./bits";
+import { exceptionable, gapTab, GATE, nice, plain, ruleName } from "../words";
+import ActionDialog, { docOptions, today } from "./ActionDialog";
+import { DocLink, Empty, KV, Locked, Section, StatusChip, statusTone } from "./bits";
 import DiscrepancyDialog from "./DiscrepancyDialog";
 import { EvidenceSources, isSafeHttpUrl } from "./EvidenceSources";
 
 type P = { d: CaseDetail };
-const statusColor = (s: string) => (s === "complete" ? "success" : s === "hold" || s === "halted" ? "error" : "warning");
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Any = any;
 
-function Denied({ reason }: { reason?: string }) {
-  return reason ? <Typography variant="caption" color="text.secondary">{reason}</Typography> : null;
+/** The page names the tabs by these keys; the server's "waiting" items point at them too. */
+export const TAB_LABELS: Record<string, string> = {
+  gate: "Readiness", documents: "Documents", evidence: "Entity & registry", checks: "Checks", analysis: "Financials",
+  narrative: "Narrative", request: "Request & pricing", submission: "Submission", credit: "Credit", handoffs: "Handoffs",
+  audit: "Audit",
+};
+
+/** A button that goes to another tab of this case. */
+function GoTo({ sid, tab, children }: { sid: string; tab: string; children?: ReactNode }) {
+  const nav = useNavigate();
+  return (
+    <Button size="small" endIcon={<ArrowForwardIcon />} onClick={() => nav(`/cases/${sid}/${tab}`)} sx={{ whiteSpace: "nowrap" }}>
+      {children ?? TAB_LABELS[tab] ?? label(tab)}
+    </Button>
+  );
 }
 
-// ---------------------------------------------------------------- Gate
+/** Upload is offered inside dialogs only to people who may upload. */
+const uploadSid = (d: CaseDetail) => (d.permissions.upload_document?.allowed ? d.sid : undefined);
+
+// ---------------------------------------------------------------- Progress
+type Step = { label: string; done: boolean; detail?: string; tab: string; problem?: boolean };
+
+/** What is done and what is still pending, from the case's own records. Rows appear only when they apply. */
+export function progressSteps(d: CaseDetail): Step[] {
+  const st = d.state, g = d.gate, out: Step[] = [];
+  const count = (xs: Any[] | undefined, ok: (x: Any) => boolean) => [(xs ?? []).filter(ok).length, (xs ?? []).length];
+  const running = d.status.workflow === "preparation" && ["running", "waiting"].includes(d.status.state);
+  out.push({ label: "Preparation by the agents", done: !!st.gate_status, tab: "gate",
+    detail: running ? "running now" : st.gate_status ? undefined : "not run yet" });
+  if (!st.gate_status) return out;
+
+  const reg = g?.check_register ?? [];
+  if (reg.length) {
+    const [c, n] = count(reg, (x) => x.status === "complete");
+    out.push({ label: "Mandatory checks complete", done: c === n, detail: `${c} of ${n}`, tab: "checks",
+      problem: reg.some((x) => x.status === "hold") });
+  }
+  const hits = (st.hits_open ?? []).length, disp = (st.hit_dispositions ?? []).length;
+  if (hits || disp) out.push({ label: "Screening matches reviewed", done: hits === 0, tab: "checks",
+    detail: hits ? `${hits} waiting for review` : `${disp} reviewed` });
+  out.push({ label: "Customer risk assessment recorded", done: !!st.cra_recorded_by, tab: "checks" });
+  if (st.registry_record?.status === "unavailable") out.push({ label: "Manual registry verification recorded",
+    done: !!st.registry_verification, tab: "evidence",
+    problem: st.registry_verification?.outcome === "differences found",
+    detail: st.registry_verification ? st.registry_verification.outcome : "Companies House was unavailable" });
+  if ((st.registry_discrepancies ?? []).length) {
+    const [c, n] = count(st.registry_discrepancies, (x) => !!x.resolved_by);
+    out.push({ label: "Companies House differences resolved", done: c === n, detail: `${c} of ${n}`, tab: "evidence" });
+  }
+  if ((st.possible_duplicates ?? []).length) {
+    const [c, n] = count(st.possible_duplicates, (x) => !!x.resolved_by);
+    out.push({ label: "Possible duplicate parties decided", done: c === n, detail: `${c} of ${n}`, tab: "evidence" });
+  }
+  const recon = (d.reconciliation ?? []).filter((r) => r.severity === "BLOCK");
+  if (recon.length) {
+    const [c, n] = count(recon, (r) => !!r.explained);
+    out.push({ label: "Financial differences explained", done: c === n, detail: `${c} of ${n}`, tab: "analysis" });
+  }
+  const secs = Object.values(st.sections ?? {}) as Any[];
+  if (secs.length) {
+    const [c, n] = count(secs, (s) => !!s.reviewed);
+    out.push({ label: "Narrative sections accepted", done: c === n, detail: `${c} of ${n}`, tab: "narrative" });
+  }
+  out.push(st.lending_request
+    ? { label: "Pricing and terms authorised", done: !!st.pricing_authorised_by, tab: "request" }
+    : { label: "Lending request recorded", done: false, tab: "request" });
+  if (g) out.push({ label: "Readiness check passed", done: g.submission_may_be_authorised || !!st.submitted, tab: "gate",
+    detail: g.gaps.length ? `${g.gaps.length} blocking item${g.gaps.length === 1 ? "" : "s"}` : undefined });
+  out.push({ label: "Submission authorised by the case owner", done: !!st.submission_authorised_by, tab: "submission" });
+  out.push({ label: "Pack sent to Credit", done: !!st.submitted, tab: "submission",
+    detail: st.submitted ? `version ${st.submitted.pack_version}` : undefined });
+  if (st.submitted) out.push({ label: "Credit decision recorded", done: !!st.credit_outcome, tab: "credit",
+    detail: st.credit_outcome ?? (d.queries.some((q) => q.status !== "resolved") ? "open query from Credit" : undefined),
+    problem: st.credit_outcome === "declined" });
+  if (["approved", "approved with conditions"].includes(st.credit_outcome)) {
+    const [hc, hn] = count(st.handoffs, (h) => ["complete", "closed"].includes(h.status));
+    out.push({ label: "Post-approval handoffs complete", done: hn > 0 && hc === hn, tab: "handoffs",
+      detail: hn ? `${hc} of ${hn}` : "not started" });
+    if ((st.conditions_status ?? []).length) {
+      const [c, n] = count(st.conditions_status, (x) => x.status === "satisfied");
+      out.push({ label: "Conditions of approval satisfied", done: c === n, detail: `${c} of ${n}`, tab: "handoffs" });
+    }
+  }
+  return out;
+}
+
+function Progress({ d }: P) {
+  const steps = progressSteps(d);
+  const done = steps.filter((s) => s.done).length;
+  const nav = useNavigate();
+  return (
+    <Section title="Progress" sub={`${done} of ${steps.length} steps done`}>
+      <LinearProgress variant="determinate" value={steps.length ? (100 * done) / steps.length : 0}
+        sx={{ height: 8, borderRadius: 4, mb: 1 }} color={done === steps.length ? "success" : "primary"} />
+      <List dense disablePadding>
+        {steps.map((s) => (
+          <ListItem key={s.label} disableGutters secondaryAction={!s.done && s.tab !== "gate" && (
+            <Button size="small" onClick={() => nav(`/cases/${d.sid}/${s.tab}`)}>Open</Button>)}>
+            <ListItemIcon sx={{ minWidth: 32 }}>
+              {s.done ? <CheckCircleIcon color={s.problem ? "warning" : "success"} fontSize="small" />
+                : s.problem ? <ErrorIcon color="error" fontSize="small" /> : <RadioButtonUncheckedIcon color="disabled" fontSize="small" />}
+            </ListItemIcon>
+            <ListItemText primary={s.label} secondary={s.detail}
+              primaryTypographyProps={{ color: s.done ? "text.secondary" : "text.primary", variant: "body2" }} />
+          </ListItem>
+        ))}
+      </List>
+    </Section>
+  );
+}
+
+// ---------------------------------------------------------------- Readiness (gate)
 export function GateTab({ d }: P) {
   const act = useAct(d.sid);
+  const me = useMe();
   const g = d.gate;
+  const tone = g?.result === "PASS" ? "success.main" : g?.result === "ADVISORY" ? "warning.main" : "error.main";
+  const canExcept = (g?.gaps ?? []).filter(exceptionable);
+  const byRule = new Map<string, Gap[]>();
+  for (const x of g?.gaps ?? []) byRule.set(x.rule, [...(byRule.get(x.rule) ?? []), x]);
   return (
     <Grid container spacing={2}>
       <Grid size={{ xs: 12, lg: 8 }}>
-        <Section title={g ? <>DT-2 gate: <Box component="span" color={g.result === "PASS" ? "success.main" : g.result === "ADVISORY" ? "warning.main" : "error.main"}>{g.result}</Box></> : "DT-2 gate"}
-          sub={g ? `Deciding rule ${g.deciding_rule} · ${g.mandatory_items.complete}/${g.mandatory_items.applicable} mandatory items · policy ${g.policy_version}` : undefined}>
-          {!g ? <Empty>The gate runs once intake has built the checklist. Run preparation to start.</Empty> : (
+        <Section title={g ? <>Ready to submit? <Box component="span" color={tone}>{GATE[g.result] ?? g.result}</Box></> : "Ready to submit?"}
+          sub={g ? `${g.mandatory_items.complete} of ${g.mandatory_items.applicable} required items done` : undefined}>
+          {!g ? <Empty>The readiness check runs once the agents have worked out what this case needs. Run preparation to start.</Empty> : (
             <Stack spacing={2}>
               <Box>
-                <Stack direction="row" justifyContent="space-between"><Typography variant="body2">Completeness (CALC-011)</Typography>
+                <Stack direction="row" justifyContent="space-between"><Typography variant="body2">Pack completeness</Typography>
                   <Typography variant="body2" fontWeight={600}>{g.completeness.display}</Typography></Stack>
                 <LinearProgress variant="determinate" value={Math.min(100, g.completeness.value ?? 0)}
                   color={g.result === "BLOCK" ? "error" : "success"} sx={{ height: 8, borderRadius: 4, mt: 0.5 }} />
               </Box>
-              {g.gaps.length === 0 ? <Alert severity="success">No blocking gaps.</Alert> : (
-                <TableContainer><Table size="small">
-                  <TableHead><TableRow><TableCell>Rule</TableCell><TableCell>Blocking gap</TableCell><TableCell>Corrective action</TableCell></TableRow></TableHead>
-                  <TableBody>{g.gaps.map((x, i) => (
-                    <TableRow key={i}><TableCell><Chip size="small" color="error" label={x.rule} /></TableCell>
-                      <TableCell>{x.reason}</TableCell><TableCell>{x.action}</TableCell></TableRow>))}</TableBody>
-                </Table></TableContainer>)}
+              {g.gaps.length === 0 ? <Alert severity="success">Nothing is blocking submission.</Alert> : (
+                [...byRule.entries()].map(([rule, gaps]) => (
+                  <Box key={rule}>
+                    <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }}>
+                      <StatusChip tone="error" label={ruleName(rule)} />
+                      <Typography variant="caption" color="text.secondary">{gaps.length} item{gaps.length === 1 ? "" : "s"}</Typography>
+                    </Stack>
+                    <TableContainer><Table size="small">
+                      <TableHead><TableRow><TableCell>What's blocking</TableCell><TableCell>What to do</TableCell><TableCell /></TableRow></TableHead>
+                      <TableBody>{gaps.map((x, i) => (
+                        <TableRow key={i}><TableCell>{plain(x.reason)}</TableCell><TableCell>{plain(x.action)}</TableCell>
+                          <TableCell align="right"><GoTo sid={d.sid} tab={gapTab(x)}>Fix in {TAB_LABELS[gapTab(x)]}</GoTo></TableCell></TableRow>))}
+                      </TableBody>
+                    </Table></TableContainer>
+                  </Box>)))}
               {g.advisories.length > 0 && (
                 <Accordion disableGutters variant="outlined">
                   <AccordionSummary expandIcon={<ExpandMoreIcon />}><WarningAmberIcon color="warning" sx={{ mr: 1 }} />
-                    {g.advisories.length} advisories (submission may proceed)</AccordionSummary>
+                    {g.advisories.length} note{g.advisories.length === 1 ? "" : "s"} for information (they don't stop submission)</AccordionSummary>
                   <AccordionDetails><List dense>{g.advisories.map((a, i) => (
-                    <ListItem key={i}><ListItemText primary={`${a.rule}: ${a.reason}`} secondary={a.action} /></ListItem>))}</List></AccordionDetails>
+                    <ListItem key={i}><ListItemText primary={plain(a.reason)} secondary={a.action === "none" ? undefined : plain(a.action)} /></ListItem>))}</List></AccordionDetails>
                 </Accordion>)}
             </Stack>)}
         </Section>
       </Grid>
       <Grid size={{ xs: 12, lg: 4 }}>
+        <Progress d={d} />
         <Section title="Waiting on people">
           {d.waiting.length === 0 ? <Empty>Nothing.</Empty> : (
             <List dense disablePadding>{d.waiting.map((w, i) => (
-              <ListItem key={i} disableGutters><ListItemText primary={w.item} secondary={label(w.role)} /></ListItem>))}</List>)}
+              <ListItem key={i} disableGutters secondaryAction={<GoTo sid={d.sid} tab={w.tab}>Open</GoTo>}>
+                <ListItemText primary={plain(w.item)} secondary={me.data?.roles[w.role] ?? label(w.role)} sx={{ pr: 9 }} />
+              </ListItem>))}</List>)}
         </Section>
-        {d.permissions.authorise_exception?.allowed && (
-          <Section title="Authorised exception" sub="BR-E04: named approver and reason">
-            <ActionDialog button="Record an exception" title="Authorised exception" submitLabel="Record exception" variant="outlined"
-              fields={[{ name: "rule", label: "Rule (e.g. R2 or R6)", required: true },
-              { name: "item", label: "Item exactly as shown (e.g. Acme Motors Ltd/kyc)", required: true },
-              { name: "reason", label: "Reason", required: true, multiline: true }]}
-              onSubmit={(v) => act.mutateAsync({ action: "authorise_exception", body: v })} />
+        {g && (canExcept.length > 0 || d.permissions.authorise_exception?.allowed) && (
+          <Section title="Authorised exception" sub="Lets the case go ahead on one blocking item, with a named approver and a reason">
+            {canExcept.length === 0 ? <Empty>Nothing on this case can take an exception right now.</Empty> : (
+              <ActionDialog button="Record an exception" title="Authorised exception" submitLabel="Record exception" variant="outlined"
+                perm={d.permissions.authorise_exception}
+                fields={[{ name: "target", label: "Blocking item", required: true,
+                  options: canExcept.map((x) => ({ value: `${x.rule}\u0001${x.item}`, label: `${ruleName(x.rule)}: ${plain(x.reason)}` })) },
+                { name: "reason", label: "Reason", required: true, multiline: true }]}
+                onSubmit={(v) => {
+                  const [rule, item] = v.target.split("\u0001");
+                  return act.mutateAsync({ action: "authorise_exception", body: { rule, item, reason: v.reason } });
+                }}>
+                <Typography variant="body2" color="text.secondary">
+                  Only items that policy allows an exception for are listed. The exception is recorded with your name and shown in the audit trail.
+                </Typography>
+              </ActionDialog>)}
           </Section>)}
       </Grid>
     </Grid>
   );
 }
 
-// ---------------------------------------------------------------- Evidence
-export function EvidenceTab({ d }: P) {
+// ---------------------------------------------------------------- Documents
+export function DocumentsTab({ d }: P) {
   const st = d.state, act = useAct(d.sid), p = d.permissions;
   const qc = useQueryClient();
   const { ok, fail } = useNotify();
   const input = useRef<HTMLInputElement>(null);
+  const docs: Any[] = st.documents ?? [];
+  const docById = (id?: string) => docs.find((x) => x.doc_id === id);
   const upload = async (files: FileList | null) => {
     if (!files?.length) return;
     const f = new FormData();
     Array.from(files).forEach((x) => f.append("files", x));
     try { ok((await api.upload(d.sid, f)).message); qc.invalidateQueries({ queryKey: ["case", d.sid] }); } catch (e) { fail(e); }
+    if (input.current) input.current.value = "";
   };
   return (
     <Grid container spacing={2}>
       <Grid size={{ xs: 12, md: 6 }}>
-        <Section title="Request"><Typography variant="body2" sx={{ whiteSpace: "pre-wrap" }}>{d.request_text}</Typography></Section>
+        <Section title="Dealer's request"><Typography variant="body2" sx={{ whiteSpace: "pre-wrap" }}>{d.request_text}</Typography></Section>
       </Grid>
       <Grid size={{ xs: 12, md: 6 }}>
-        <Section title="Documents" action={p.upload_document?.allowed && (<>
-          <Button size="small" onClick={() => input.current?.click()}>Upload</Button>
-          <input ref={input} type="file" multiple hidden accept=".pdf,.docx,.xlsx,.csv,.txt,.eml" onChange={(e) => upload(e.target.files)} /></>)}>
-          {(st.documents ?? []).length === 0 ? <Empty>No documents.</Empty> : (
-            <List dense disablePadding>{st.documents.map((x: any) => (
-              <ListItem key={x.doc_id} disableGutters><ListItemText primary={x.filename}
-                secondary={`${x.uploaded_by} · ${x.uploaded_at} · SHA-256 ${x.sha256.slice(0, 12)}…`} /></ListItem>))}</List>)}
-          {(st.unreadable_documents ?? []).map((u: any, i: number) => <Alert key={i} severity="warning" sx={{ mt: 1 }}>Unreadable: {u.filename} — {u.error}</Alert>)}
+        <Section title="Documents" sub="Select a document to open it"
+          action={p.upload_document?.allowed ? (<>
+            <Button size="small" onClick={() => input.current?.click()}>Upload</Button>
+            <input ref={input} type="file" multiple hidden accept=".pdf,.docx,.xlsx,.csv,.txt,.eml,.png,.jpg,.jpeg,.tif,.tiff,.html,.htm,.xhtml"
+              onChange={(e) => upload(e.target.files)} /></>) : <Locked button="Upload" perm={p.upload_document} />}>
+          {docs.length === 0 ? <Empty>No documents.</Empty> : (
+            <List dense disablePadding>{docs.map((x) => (
+              <ListItem key={x.doc_id} disableGutters><ListItemText primary={<DocLink sid={d.sid} docId={x.doc_id} name={x.filename} />}
+                secondary={`Uploaded by ${x.uploaded_by} on ${String(x.uploaded_at).slice(0, 10)}`} /></ListItem>))}</List>)}
+          {(st.unreadable_documents ?? []).map((u: Any, i: number) => (
+            <Alert key={i} severity="warning" sx={{ mt: 1 }}>Could not read {u.filename}: {plain(u.error)}</Alert>))}
         </Section>
       </Grid>
       <Grid size={12}>
-        <Section title="Information items" sub="Every item with its source and date (REQ-015)"
-          action={p.record_consent?.allowed && (st.documents ?? []).length > 0 && (
-            <ActionDialog button="Record consent" title="Record consent to searches" submitLabel="Record" variant="outlined"
-              fields={[{ name: "doc_id", label: "Document holding the consent", required: true,
-                         options: [...(st.documents ?? [])].reverse().map((x: any) => ({ value: x.doc_id, label: `${x.filename} (${x.uploaded_at})` })) },
-                       { name: "consent_date", label: "Date consent was given (YYYY-MM-DD)", required: true },
-                       { name: "value", label: "What was consented to (optional)" }]}
-              onSubmit={(v) => act.mutateAsync({ action: "record_consent", body: v })}>
-              <Typography variant="body2" color="text.secondary">REQ-012: a credit search needs the dealer's consent on file.</Typography>
-            </ActionDialog>)}>
-          <TableContainer><Table size="small">
-            <TableHead><TableRow><TableCell>Class</TableCell><TableCell>Value</TableCell><TableCell>Source</TableCell><TableCell>As at</TableCell><TableCell>Confidence</TableCell></TableRow></TableHead>
-            <TableBody>{(st.info_items ?? []).map((i: any, n: number) => (
-              <TableRow key={n}><TableCell>{i.info_class}</TableCell><TableCell>{i.value}</TableCell><TableCell>{i.source} · {i.provider}</TableCell>
-                <TableCell>{i.as_at}</TableCell><TableCell>{i.confidence === "low" ? <Chip size="small" color="warning" label="low — verify" /> : i.confidence}</TableCell></TableRow>))}
-            </TableBody></Table></TableContainer>
-          {!(st.info_items ?? []).length && <Empty>None captured yet.</Empty>}
-        </Section>
-      </Grid>
-      <Grid size={12}>
-        <Section title="External registry & credit reference"
-          sub={st.registry_record?.retrieved ? `Checked ${st.registry_record.retrieved} via ${st.registry_record.provider ?? "Companies House"}` : "Populated when preparation agents query external-adapters"}
-          action={p.record_credit_report?.allowed && (
-            (st.documents ?? []).length === 0 ? <Typography variant="caption" color="text.secondary">Upload the credit report to record it</Typography> : (
-            <ActionDialog button="Record credit report" title="Record a credit report" submitLabel="Record" variant="outlined"
-              fields={[{ name: "doc_id", label: "Report document", required: true,
-                         options: [...(st.documents ?? [])].reverse().map((x: any) => ({ value: x.doc_id, label: `${x.filename} (${x.uploaded_at})` })) },
-                       { name: "provider", label: "Provider (e.g. Experian, Equifax)", required: true },
-                       { name: "report_date", label: "Report date (YYYY-MM-DD)", required: true },
-                       { name: "result", label: "Result (score, band, key findings)", required: true, multiline: true },
-                       { name: "note", label: "Note (optional)" }]}
-              onSubmit={(v) => act.mutateAsync({ action: "record_credit_report", body: v })}>
-              <Typography variant="body2" color="text.secondary">
-                REQ-092: use when no credit reference lookup is available, or to use a bureau report instead of the public-registry indicators.
-                The report's own date decides whether it is still current. Upload the report under Documents first.
-              </Typography>
-            </ActionDialog>))}>
-          {!st.registry_record && !(typeof st.credit_reference === "object" && st.credit_reference) ? <Empty>Not queried yet.</Empty> : (
-            <Stack spacing={1.5}>
-              {st.registry_record?.status === "not_found" && (
-                <Alert severity="error">
-                  Company <b>{st.registry_record.registered_number}</b> was <b>NOT FOUND</b> on {st.registry_record.provider ?? "Companies House"} ({st.registry_record.retrieved}). A blocking registry discrepancy has been raised for the case owner.
-                  {isSafeHttpUrl(st.registry_record.verification_url) && (
-                    <Box sx={{ mt: 0.5 }}>
-                      <Link href={st.registry_record.verification_url} target="_blank" rel="noopener noreferrer" underline="hover" variant="caption" sx={{ display: "inline-flex", alignItems: "center", gap: 0.4 }}>
-                        Verify on Companies House <OpenInNewIcon sx={{ fontSize: 12 }} />
-                      </Link>
-                    </Box>
-                  )}
-                </Alert>
-              )}
-              {st.registry_record?.status === "unavailable" && !st.registry_verification && (
-                <Alert severity="warning" action={p.record_registry_verification?.allowed && (
-                  (st.documents ?? []).length === 0 ? undefined : (
-                  <ActionDialog button="Record registry verification" title="Record a manual registry verification" submitLabel="Record" variant="outlined"
-                    fields={[{ name: "doc_id", label: "Evidence document (e.g. Companies House extract)", required: true,
-                               options: [...(st.documents ?? [])].reverse().map((x: any) => ({ value: x.doc_id, label: `${x.filename} (${x.uploaded_at})` })) },
-                             { name: "source", label: "Source (e.g. Companies House web service)", required: true },
-                             { name: "checked_date", label: "Date checked (YYYY-MM-DD)", required: true, initial: new Date().toISOString().slice(0, 10) },
-                             { name: "outcome", label: "Outcome", options: ["matches supplied details", "differences found"] },
-                             { name: "details", label: "What was checked (name, number, status, directors, shareholders) and any differences", required: true, multiline: true }]}
-                    onSubmit={(v) => act.mutateAsync({ action: "record_registry_verification", body: v })}>
-                    <Typography variant="body2" color="text.secondary">
-                      REQ-092: the registry lookup was unavailable. Check the register another way, upload the evidence under Documents, and record what you checked.
-                      "differences found" keeps the case blocked until they are resolved or an exception is authorised.
-                    </Typography>
-                  </ActionDialog>))}>
-                  {st.registry_record.provider ?? "Companies House"} lookup was <b>unavailable</b> ({st.registry_record.retrieved}) — the Onboarding Analyst must record a manual registry verification with evidence (REQ-092).
-                  {(st.documents ?? []).length === 0 && " Upload the evidence under Documents first."}
-                </Alert>
-              )}
-              {st.registry_verification && (
-                <Box sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
-                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-                    <Typography variant="body2" fontWeight={600}>Manual registry verification:</Typography>
-                    <Typography variant="caption" color="text.secondary">{st.registry_verification.source}, checked {st.registry_verification.as_at}</Typography>
-                    <Chip size="small" color={st.registry_verification.outcome === "differences found" ? "warning" : "success"} label={st.registry_verification.outcome} />
-                    {st.registry_record?.status !== "unavailable" && <Chip size="small" variant="outlined" label="superseded by the live record" />}
-                  </Stack>
-                  <Typography variant="body2" sx={{ mt: 0.5, whiteSpace: "pre-wrap" }}>{st.registry_verification.details}</Typography>
-                  <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
-                    Evidence: {st.registry_verification.document?.filename} · recorded by {st.registry_verification.recorded_by} on {st.registry_verification.recorded_on}
-                  </Typography>
-                </Box>
-              )}
-              {st.registry_record?.entity && (
-                <Box sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
-                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mb: 0.5 }}>
-                    <Typography variant="body2" fontWeight={600}>{st.registry_record.entity.name}</Typography>
-                    <Chip size="small" label={`#${st.registry_record.entity.registered_number}`} variant="outlined" />
-                    <Chip size="small" color={st.registry_record.status === "active" ? "success" : "error"} label={String(st.registry_record.status ?? "unknown")} />
-                    {st.registry_record.entity.legal_form && <Chip size="small" label={String(st.registry_record.entity.legal_form)} variant="outlined" />}
-                    {isSafeHttpUrl(st.registry_record.verification_url) && (
-                      <Link href={st.registry_record.verification_url} target="_blank" rel="noopener noreferrer" underline="hover" variant="caption" sx={{ display: "inline-flex", alignItems: "center", gap: 0.4 }}>
-                        Verify on Companies House <OpenInNewIcon sx={{ fontSize: 12 }} />
-                      </Link>
-                    )}
-                  </Stack>
-                  {st.registry_record.entity.registered_address && (
-                    <Typography variant="caption" color="text.secondary" display="block">Registered office: {st.registry_record.entity.registered_address}</Typography>
-                  )}
-                  {Array.isArray(st.registry_record.directors) && st.registry_record.directors.length > 0 && (
-                    <Typography variant="caption" display="block" sx={{ mt: 0.5 }}>
-                      <b>Active directors on register ({st.registry_record.directors.length}):</b> {st.registry_record.directors.join(", ")}
-                    </Typography>
-                  )}
-                  {Array.isArray(st.registry_record.shareholders) && st.registry_record.shareholders.length > 0 && (
-                    <Typography variant="caption" display="block">
-                      <b>Active PSCs / shareholders on register:</b> {st.registry_record.shareholders.map((s: any) =>
-                        `${s.name}${s.ownership_band ? ` (${s.ownership_band})` : s.pct != null ? ` (${s.pct}%)` : ""}`).join(", ")}
-                    </Typography>
-                  )}
-                  {st.registry_record.charges && typeof st.registry_record.charges === "object" && (
-                    <Typography variant="caption" color="text.secondary" display="block">
-                      Charges: {st.registry_record.charges.total} total ({st.registry_record.charges.outstanding} outstanding, {st.registry_record.charges.satisfied} satisfied) · Insolvency history: {st.registry_record.has_insolvency_history ? "YES" : "none"}
-                    </Typography>
-                  )}
-                </Box>
-              )}
-              {typeof st.credit_reference === "object" && st.credit_reference?.basis === "manual_report" && (
-                <Box sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
-                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-                    <Typography variant="body2" fontWeight={600}>Credit report:</Typography>
-                    <Typography variant="caption" color="text.secondary">{st.credit_reference.provider}, dated {st.credit_reference.as_at}</Typography>
-                    <Chip size="small" variant="outlined" label="recorded manually" />
-                  </Stack>
-                  <Typography variant="body2" sx={{ mt: 0.5, whiteSpace: "pre-wrap" }}>{st.credit_reference.result}</Typography>
-                  {st.credit_reference.note && <Typography variant="caption" display="block">{st.credit_reference.note}</Typography>}
-                  <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
-                    Report: {st.credit_reference.document?.filename} · recorded by {st.credit_reference.recorded_by} on {st.credit_reference.retrieved}
-                  </Typography>
-                </Box>
-              )}
-              {typeof st.credit_reference === "object" && st.credit_reference !== null && st.credit_reference.basis !== "manual_report" && (
-                <Box sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
-                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-                    <Typography variant="body2" fontWeight={600}>Credit check:</Typography>
-                    <Typography variant="caption" color="text.secondary">{st.credit_reference.provider}</Typography>
-                    {typeof st.credit_reference.risk_band === "string" && (
-                      <Chip size="small" color={st.credit_reference.risk_band === "low_public_risk" ? "success" : st.credit_reference.risk_band === "elevated_public_risk" ? "warning" : "error"}
-                        label={st.credit_reference.risk_band.replace(/_/g, " ")} />
-                    )}
-                  </Stack>
-                  <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
-                    Accounts overdue: {st.credit_reference.accounts_overdue ? "YES" : "no"} · Confirmation statement overdue: {st.credit_reference.confirmation_statement_overdue ? "YES" : "no"} · Outstanding charges: {st.credit_reference.charges_outstanding ?? "—"} · Retrieved: {st.credit_reference.retrieved ?? st.credit_reference.as_at}
-                  </Typography>
-                  <EvidenceSources items={st.credit_reference.evidence_items} compact />
-                </Box>
-              )}
-            </Stack>
-          )}
+        <Section title="Information captured" sub="Every item with where it came from and the date it applies to"
+          action={<ActionDialog button="Record consent" title="Record consent to searches" submitLabel="Record" variant="outlined"
+            perm={p.record_consent} sid={uploadSid(d)}
+            fields={[{ name: "doc_id", label: "Document holding the consent", required: true, type: "document", options: docOptions(docs) },
+            { name: "consent_date", label: "Date consent was given", required: true, type: "date" },
+            { name: "value", label: "What was consented to (optional)" }]}
+            onSubmit={(v) => act.mutateAsync({ action: "record_consent", body: v })}>
+            <Typography variant="body2" color="text.secondary">A credit search needs the dealer's consent on file.</Typography>
+          </ActionDialog>}>
+          {(st.info_items ?? []).length === 0 ? <Empty>None captured yet.</Empty> : (
+            <TableContainer><Table size="small">
+              <TableHead><TableRow><TableCell>Information</TableCell><TableCell>Value</TableCell><TableCell>Source</TableCell><TableCell>Dated</TableCell><TableCell>Confidence</TableCell></TableRow></TableHead>
+              <TableBody>{st.info_items.map((i: Any, n: number) => (
+                <TableRow key={n}><TableCell>{nice(i.info_class)}</TableCell><TableCell>{i.value}</TableCell>
+                  <TableCell>{i.doc_id && docById(i.doc_id) ? <DocLink sid={d.sid} docId={i.doc_id} name={i.source} /> : i.source}
+                    {i.provider && <Typography variant="caption" color="text.secondary" display="block">{i.provider}</Typography>}</TableCell>
+                  <TableCell>{i.as_at ?? "undated"}</TableCell>
+                  <TableCell>{i.confidence === "low" ? <StatusChip tone="warning" label="Low: please verify" /> : nice(i.confidence ?? "")}</TableCell></TableRow>))}
+              </TableBody></Table></TableContainer>)}
         </Section>
       </Grid>
       <Grid size={{ xs: 12, md: 6 }}>
-        <Section title="Parties" sub="Each party is identified by its ID; two parties can share a name">
-          {(d.parties ?? []).length <= 1 ? <Empty>None recorded.</Empty> : (
-            <TableContainer><Table size="small"><TableHead><TableRow><TableCell>ID</TableCell><TableCell>Name</TableCell><TableCell>Roles</TableCell>
-              <TableCell>%</TableCell><TableCell>Identifiers</TableCell></TableRow></TableHead>
-              <TableBody>{d.parties.map((x) => (
-                <TableRow key={x.party_id} sx={{ opacity: x.dismissed ? 0.55 : 1 }}>
-                  <TableCell><b>{x.party_id}</b></TableCell>
-                  <TableCell>
-                    <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap" useFlexGap>
-                      <span>{x.name}</span>
-                      {x.source === "Companies House" && <Chip size="small" variant="outlined" color="info" label="CH registry" />}
-                      {x.dismissed && <Chip size="small" label="dismissed" />}
-                      {!x.dismissed && x.name_resolved === false && <Chip size="small" color="warning" label="name unresolved · sanctions held" />}
-                    </Stack>
-                    {Array.isArray(x.aliases) && x.aliases.length > 0 && (
-                      <Typography variant="caption" color="text.secondary" display="block">
-                        Dealer-supplied alias: {x.aliases.join(", ")}
-                      </Typography>
-                    )}
-                  </TableCell>
-                  <TableCell>{x.roles.join(", ")}{!x.individual && x.party_id !== "P-0" && " (corporate)"}</TableCell><TableCell>{x.pct ?? ""}</TableCell>
-                  <TableCell><Typography variant="caption">{identifiers(x) || <i>none: identity rests on the name</i>}</Typography></TableCell></TableRow>))}</TableBody></Table></TableContainer>)}
-        </Section>
-      </Grid>
-      <Grid size={{ xs: 12, md: 6 }}>
-        <Section title="Possible duplicate parties" sub="Same name, nothing to tell them apart. Only the case owner decides.">
-          {(st.possible_duplicates ?? []).length === 0 ? <Empty>None.</Empty> : (
-            <Stack spacing={1.5}>{st.possible_duplicates.map((x: any, i: number) => {
-              const both = (x.party_ids as string[]).map((id) => d.parties.find((q) => q.party_id === id));
-              return (
-                <Box key={x.id}>
-                  <Typography variant="body2"><b>{x.party_ids.join(" and ")}</b> share the name <i>{x.name}</i></Typography>
-                  {x.resolved_by ? <Typography variant="caption" color="success.main">{x.outcome === "merge" ? "Merged" : "Different people"} — {x.resolved_by}: {x.reason}</Typography>
-                    : p.resolve_duplicate_party?.allowed ? (
-                      <ActionDialog button="Resolve" title={`Possible duplicate: ${x.party_ids.join(" / ")}`} submitLabel="Record decision" variant="outlined"
-                        fields={[{
-                          name: "outcome", label: "Decision", options: [{ value: "distinct", label: "Different people: keep both" },
-                          { value: "merge", label: "Same person: merge into the lower ID" }]
-                        },
-                        { name: "reason", label: "Reason (evidence relied on)", required: true, multiline: true }]}
-                        onSubmit={(v) => act.mutateAsync({ action: "resolve_duplicate_party", body: { ...v, idx: i, _prereq: d.prereq[`dup:${i}`] } })}>
-                        {both.map((q, n) => q && (
-                          <Alert key={n} severity="info"><b>{q.name} ({q.party_id})</b> — {q.roles.join(", ")}. {identifiers(q) || "No identifiers."}
-                            {" "}Checks: {(st.checks ?? []).filter((c: any) => c.party_id === q.party_id).map((c: any) => `${c.check} ${c.result}`).join(", ") || "none"}.</Alert>))}
-                      </ActionDialog>) : <Denied reason={p.resolve_duplicate_party?.reason} />}
-                </Box>);
-            })}</Stack>)}
-        </Section>
-      </Grid>
-      <Grid size={{ xs: 12, md: 6 }}>
-        <Section title="Registry discrepancies"
-          sub={st.registry_record?.status === "not_found" ? `Company NOT FOUND on ${st.registry_record.provider ?? "Companies House"} (${st.registry_record.retrieved})`
-            : st.registry_record?.status === "unavailable" ? `${st.registry_record.provider ?? "Companies House"} unavailable (${st.registry_record.retrieved})`
-              : st.registry_record?.retrieved ? `${st.registry_record.provider ?? "Companies House"} record retrieved ${st.registry_record.retrieved}` : undefined}>
-          {(st.registry_discrepancies ?? []).length === 0 ? (
-            st.registry_record?.status === "unavailable"
-              ? <Alert severity="warning">Registry comparison could not run because the registry lookup was unavailable.</Alert>
-              : <Empty>None.</Empty>
-          ) : (
-            <Stack spacing={1.5}>{st.registry_discrepancies.map((x: any, i: number) => (
-              <Box key={i}>
-                <Typography variant="body2">
-                  <b>{x.field}</b>{x.party_id && ` (${x.party_id})`}{x.registry_party_id && ` [added as ${x.registry_party_id}]`}: {x.issue} — supplied <i>{x.supplied ?? "—"}</i>, registry <i>{x.registry ?? "—"}</i>{x.officer_id && ` (officer ${x.officer_id})`}
-                </Typography>
-                {x.resolved_by ? (
-                  <Typography variant="caption" color="success.main">
-                    Resolved by {x.resolved_by}{x.resolution_mode ? ` (${x.resolution_mode})` : ""}: {x.resolution}
-                    {Array.isArray(x.auto_screened) && x.auto_screened.length > 0 && ` · Auto-screened ${x.auto_screened.join(", ")}`}
-                  </Typography>
-                ) : p.resolve_discrepancy?.allowed ? (
-                  <Box sx={{ mt: 0.5 }}>
-                    <DiscrepancyDialog
-                      discrepancy={x}
-                      party={x.party_id ? d.parties.find((q) => q.party_id === x.party_id) : undefined}
-                      verificationUrl={st.registry_record?.verification_url}
-                      providerName={st.registry_record?.provider}
-                      onSubmit={(payload) => act.mutateAsync({ action: "resolve_discrepancy", body: { ...payload, idx: i, _prereq: d.prereq[`disc:${i}`] } })}
-                    />
-                  </Box>
-                ) : <Denied reason={p.resolve_discrepancy?.reason} />}
-              </Box>))}</Stack>)}
-        </Section>
-      </Grid>
-      <Grid size={{ xs: 12, md: 6 }}>
-        <Section title="Information requests">
+        <Section title="Information requested from the dealer">
           {(st.info_requests ?? []).length === 0 ? <Empty>None.</Empty> : (
-            <Table size="small"><TableHead><TableRow><TableCell>Item</TableCell><TableCell>Recipient</TableCell><TableCell>Due</TableCell><TableCell>Status</TableCell></TableRow></TableHead>
-              <TableBody>{st.info_requests.map((r: any) => (
-                <TableRow key={r.id}><TableCell>{r.item}</TableCell><TableCell>{r.recipient}</TableCell><TableCell>{r.due}</TableCell><TableCell>{r.status}</TableCell></TableRow>))}</TableBody></Table>)}
+            <Table size="small"><TableHead><TableRow><TableCell>Item</TableCell><TableCell>Sent to</TableCell><TableCell>Due</TableCell><TableCell>Status</TableCell></TableRow></TableHead>
+              <TableBody>{st.info_requests.map((r: Any) => (
+                <TableRow key={r.id}><TableCell>{r.item}</TableCell><TableCell>{r.recipient}</TableCell><TableCell>{r.due}</TableCell>
+                  <TableCell><StatusChip tone={statusTone(r.status)} label={nice(r.status)} variant="outlined" /></TableCell></TableRow>))}</TableBody></Table>)}
         </Section>
       </Grid>
       <Grid size={{ xs: 12, md: 6 }}>
-        <Section title="Notes" action={p.add_note?.allowed && (
-          <ActionDialog button="Add note" title="Meeting or call note" submitLabel="Add note" variant="text"
-            fields={[{ name: "text", label: "Note", required: true, multiline: true }, { name: "participants", label: "Participants (comma separated)" }]}
-            onSubmit={(v) => act.mutateAsync({ action: "add_note", body: v })} />)}>
-          {(st.notes ?? []).length === 0 ? <Empty>No notes.</Empty> : st.notes.map((n: any, i: number) => (
+        <Section title="Notes" action={<ActionDialog button="Add note" title="Meeting or call note" submitLabel="Add note" variant="text"
+          perm={p.add_note}
+          fields={[{ name: "text", label: "Note", required: true, multiline: true }, { name: "participants", label: "Participants (comma separated)" }]}
+          onSubmit={(v) => act.mutateAsync({ action: "add_note", body: v })} />}>
+          {(st.notes ?? []).length === 0 ? <Empty>No notes.</Empty> : st.notes.map((n: Any, i: number) => (
             <Typography key={i} variant="body2" sx={{ mb: 1 }}><b>{n.date}</b> {n.author}: {n.text}</Typography>))}
         </Section>
       </Grid>
@@ -365,9 +294,230 @@ export function EvidenceTab({ d }: P) {
   );
 }
 
-/** "Name (P-n)" for any record that carries a party ID (hits, dispositions). */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function partyLabel(x: any): string { return `${x.party_name ?? x.party ?? "?"} (${x.party_id ?? "no ID"})`; }
+// ---------------------------------------------------------------- Entity & registry
+export function EvidenceTab({ d }: P) {
+  const st = d.state, act = useAct(d.sid), p = d.permissions;
+  const reg = st.registry_record, provider = reg?.provider ?? "Companies House";
+  const docs: Any[] = st.documents ?? [];
+  const cr = typeof st.credit_reference === "object" ? st.credit_reference : null;
+  return (
+    <Grid container spacing={2}>
+      <Grid size={12}>
+        <Section title="Companies House and credit reference"
+          sub={reg?.retrieved ? `Checked ${String(reg.retrieved).slice(0, 10)} with ${provider}` : "Filled in when the agents look the company up"}
+          action={<ActionDialog button="Record credit report" title="Record a credit report" submitLabel="Record" variant="outlined"
+            perm={p.record_credit_report} sid={uploadSid(d)}
+            fields={[{ name: "doc_id", label: "Report document", required: true, type: "document", options: docOptions(docs) },
+            { name: "provider", label: "Provider (e.g. Experian, Equifax)", required: true },
+            { name: "report_date", label: "Report date", required: true, type: "date" },
+            { name: "result", label: "Result (score, band, key findings)", required: true, multiline: true },
+            { name: "note", label: "Note (optional)" }]}
+            onSubmit={(v) => act.mutateAsync({ action: "record_credit_report", body: v })}>
+            <Typography variant="body2" color="text.secondary">
+              Use this when no automatic credit reference lookup is available, or to rely on a bureau report instead of
+              public-record indicators. The report's own date decides whether it is still current.
+            </Typography>
+          </ActionDialog>}>
+          {!reg && !cr ? <Empty>Not looked up yet.</Empty> : (
+            <Stack spacing={1.5}>
+              {reg?.status === "not_found" && (
+                <Alert severity="error">
+                  Company <b>{reg.registered_number}</b> was <b>not found</b> on {provider} ({String(reg.retrieved).slice(0, 10)}). The case owner must resolve this before submission.
+                  {isSafeHttpUrl(reg.verification_url) && (
+                    <Box sx={{ mt: 0.5 }}>
+                      <Link href={reg.verification_url} target="_blank" rel="noopener noreferrer" underline="hover" variant="caption" sx={{ display: "inline-flex", alignItems: "center", gap: 0.4 }}>
+                        Check on Companies House <OpenInNewIcon sx={{ fontSize: 12 }} />
+                      </Link>
+                    </Box>
+                  )}
+                </Alert>
+              )}
+              {reg?.status === "unavailable" && !st.registry_verification && (
+                <Alert severity="warning" action={
+                  <ActionDialog button="Record registry verification" title="Record a manual registry verification" submitLabel="Record" variant="outlined"
+                    perm={p.record_registry_verification} sid={uploadSid(d)}
+                    fields={[{ name: "doc_id", label: "Evidence document (e.g. Companies House extract)", required: true, type: "document", options: docOptions(docs) },
+                    { name: "source", label: "Where you checked (e.g. Companies House website)", required: true },
+                    { name: "checked_date", label: "Date checked", required: true, type: "date", initial: today() },
+                    { name: "outcome", label: "Outcome", options: ["matches supplied details", "differences found"] },
+                    { name: "details", label: "What was checked (name, number, status, directors, shareholders) and any differences", required: true, multiline: true }]}
+                    onSubmit={(v) => act.mutateAsync({ action: "record_registry_verification", body: v })}>
+                    <Typography variant="body2" color="text.secondary">
+                      The automatic Companies House lookup was unavailable. Check the register another way, attach the evidence and
+                      record what you checked. "Differences found" keeps the case blocked until they are resolved or an exception is authorised.
+                    </Typography>
+                  </ActionDialog>}>
+                  The {provider} lookup was <b>unavailable</b> ({String(reg.retrieved).slice(0, 10)}). An Onboarding Analyst must check the register another way and record it with evidence.
+                </Alert>
+              )}
+              {st.registry_verification && (
+                <Box sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
+                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                    <Typography variant="body2" fontWeight={600}>Manual registry verification:</Typography>
+                    <Typography variant="caption" color="text.secondary">{st.registry_verification.source}, checked {st.registry_verification.as_at}</Typography>
+                    <StatusChip tone={st.registry_verification.outcome === "differences found" ? "warning" : "success"} label={st.registry_verification.outcome} />
+                    {reg?.status !== "unavailable" && <Chip size="small" variant="outlined" label="replaced by the live Companies House record" />}
+                  </Stack>
+                  <Typography variant="body2" sx={{ mt: 0.5, whiteSpace: "pre-wrap" }}>{st.registry_verification.details}</Typography>
+                  <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+                    Evidence: <DocLink sid={d.sid} docId={st.registry_verification.document?.doc_id} name={st.registry_verification.document?.filename} />
+                    {" "}· recorded by {st.registry_verification.recorded_by} on {st.registry_verification.recorded_on}
+                  </Typography>
+                </Box>
+              )}
+              {reg?.entity && (
+                <Box sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
+                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mb: 0.5 }}>
+                    <Typography variant="body2" fontWeight={600}>{reg.entity.name}</Typography>
+                    <Chip size="small" label={`Company no. ${reg.entity.registered_number}`} variant="outlined" />
+                    <StatusChip tone={reg.status === "active" ? "success" : "error"} label={nice(reg.status ?? "unknown")} />
+                    {reg.entity.legal_form && <Chip size="small" label={nice(reg.entity.legal_form)} variant="outlined" />}
+                    {isSafeHttpUrl(reg.verification_url) && (
+                      <Link href={reg.verification_url} target="_blank" rel="noopener noreferrer" underline="hover" variant="caption" sx={{ display: "inline-flex", alignItems: "center", gap: 0.4 }}>
+                        Check on Companies House <OpenInNewIcon sx={{ fontSize: 12 }} />
+                      </Link>
+                    )}
+                  </Stack>
+                  {reg.entity.registered_address && (
+                    <Typography variant="caption" color="text.secondary" display="block">Registered office: {reg.entity.registered_address}</Typography>
+                  )}
+                  {Array.isArray(reg.directors) && reg.directors.length > 0 && (
+                    <Typography variant="caption" display="block" sx={{ mt: 0.5 }}>
+                      <b>Current directors on the register ({reg.directors.length}):</b> {reg.directors.join(", ")}
+                    </Typography>
+                  )}
+                  {Array.isArray(reg.shareholders) && reg.shareholders.length > 0 && (
+                    <Typography variant="caption" display="block">
+                      <b>People with significant control / shareholders:</b> {reg.shareholders.map((s: Any) =>
+                        `${s.name}${s.ownership_band ? ` (${s.ownership_band})` : s.pct != null ? ` (${s.pct}%)` : ""}`).join(", ")}
+                    </Typography>
+                  )}
+                  {reg.charges && typeof reg.charges === "object" && (
+                    <Typography variant="caption" color="text.secondary" display="block">
+                      Charges: {reg.charges.total} in total ({reg.charges.outstanding} outstanding, {reg.charges.satisfied} satisfied) · Insolvency history: {reg.has_insolvency_history ? "yes" : "none"}
+                    </Typography>
+                  )}
+                </Box>
+              )}
+              {cr?.basis === "manual_report" && (
+                <Box sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
+                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                    <Typography variant="body2" fontWeight={600}>Credit report:</Typography>
+                    <Typography variant="caption" color="text.secondary">{cr.provider}, dated {cr.as_at}</Typography>
+                    <Chip size="small" variant="outlined" label="recorded by a person" />
+                  </Stack>
+                  <Typography variant="body2" sx={{ mt: 0.5, whiteSpace: "pre-wrap" }}>{cr.result}</Typography>
+                  {cr.note && <Typography variant="caption" display="block">{cr.note}</Typography>}
+                  <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+                    Report: <DocLink sid={d.sid} docId={cr.document?.doc_id} name={cr.document?.filename} /> · recorded by {cr.recorded_by} on {cr.retrieved}
+                  </Typography>
+                </Box>
+              )}
+              {cr && cr.basis !== "manual_report" && (
+                <Box sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
+                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                    <Typography variant="body2" fontWeight={600}>Credit check:</Typography>
+                    <Typography variant="caption" color="text.secondary">{cr.provider}</Typography>
+                    {typeof cr.risk_band === "string" && (
+                      <StatusChip tone={cr.risk_band === "low_public_risk" ? "success" : cr.risk_band === "elevated_public_risk" ? "warning" : "error"}
+                        label={nice(cr.risk_band)} />
+                    )}
+                  </Stack>
+                  <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+                    Accounts overdue: {cr.accounts_overdue ? "yes" : "no"} · Confirmation statement overdue: {cr.confirmation_statement_overdue ? "yes" : "no"} · Outstanding charges: {cr.charges_outstanding ?? "—"} · Checked: {String(cr.retrieved ?? cr.as_at ?? "").slice(0, 10)}
+                  </Typography>
+                  <EvidenceSources items={cr.evidence_items} compact />
+                </Box>
+              )}
+            </Stack>
+          )}
+        </Section>
+      </Grid>
+      <Grid size={{ xs: 12, md: 6 }}>
+        <Section title="Parties" sub="Each party has its own reference, because two people can share a name">
+          {(d.parties ?? []).length <= 1 ? <Empty>None recorded.</Empty> : (
+            <TableContainer><Table size="small"><TableHead><TableRow><TableCell>Ref.</TableCell><TableCell>Name</TableCell><TableCell>Roles</TableCell>
+              <TableCell>Share %</TableCell><TableCell>Identifiers</TableCell></TableRow></TableHead>
+              <TableBody>{d.parties.map((x) => (
+                <TableRow key={x.party_id} sx={{ opacity: x.dismissed ? 0.55 : 1 }}>
+                  <TableCell><b>{x.party_id}</b></TableCell>
+                  <TableCell>
+                    <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap" useFlexGap>
+                      <span>{x.name}</span>
+                      {x.source === "Companies House" && <Chip size="small" variant="outlined" color="info" label="from Companies House" />}
+                      {x.dismissed && <Chip size="small" label="dismissed" />}
+                      {!x.dismissed && x.name_resolved === false && <StatusChip tone="warning" label="Name not confirmed: sanctions check on hold" />}
+                    </Stack>
+                    {Array.isArray(x.aliases) && x.aliases.length > 0 && (
+                      <Typography variant="caption" color="text.secondary" display="block">Name the dealer gave: {x.aliases.join(", ")}</Typography>
+                    )}
+                  </TableCell>
+                  <TableCell>{x.roles.map(nice).join(", ")}{!x.individual && x.party_id !== "P-0" && " (company)"}</TableCell><TableCell>{x.pct ?? ""}</TableCell>
+                  <TableCell><Typography variant="caption">{identifiers(x) || <i>none: identity rests on the name alone</i>}</Typography></TableCell></TableRow>))}</TableBody></Table></TableContainer>)}
+        </Section>
+      </Grid>
+      <Grid size={{ xs: 12, md: 6 }}>
+        <Section title="Possible duplicate parties" sub="Same name and nothing to tell them apart. Only the case owner decides.">
+          {(st.possible_duplicates ?? []).length === 0 ? <Empty>None.</Empty> : (
+            <Stack spacing={1.5}>{st.possible_duplicates.map((x: Any, i: number) => {
+              const both = (x.party_ids as string[]).map((id) => d.parties.find((q) => q.party_id === id));
+              return (
+                <Box key={x.id}>
+                  <Typography variant="body2"><b>{x.party_ids.join(" and ")}</b> share the name <i>{x.name}</i></Typography>
+                  {x.resolved_by ? <Typography variant="caption" color="success.main">{x.outcome === "merge" ? "Merged" : "Different people"}: {x.resolved_by}, {x.reason}</Typography>
+                    : <ActionDialog button="Decide" title={`Possible duplicate: ${x.party_ids.join(" / ")}`} submitLabel="Record decision" variant="outlined"
+                      perm={p.resolve_duplicate_party}
+                      fields={[{ name: "outcome", label: "Decision", options: [{ value: "distinct", label: "Different people: keep both" },
+                        { value: "merge", label: "Same person: merge into the lower reference" }] },
+                      { name: "reason", label: "Reason (the evidence you relied on)", required: true, multiline: true }]}
+                      onSubmit={(v) => act.mutateAsync({ action: "resolve_duplicate_party", body: { ...v, idx: i, _prereq: d.prereq[`dup:${i}`] } })}>
+                      {both.map((q, n) => q && (
+                        <Alert key={n} severity="info"><b>{q.name} ({q.party_id})</b>: {q.roles.map(nice).join(", ")}. {identifiers(q) || "No identifiers."}
+                          {" "}Checks: {(st.checks ?? []).filter((c: Any) => c.party_id === q.party_id).map((c: Any) => `${nice(c.check)} ${nice(c.result).toLowerCase()}`).join(", ") || "none"}.</Alert>))}
+                    </ActionDialog>}
+                </Box>);
+            })}</Stack>)}
+        </Section>
+      </Grid>
+      <Grid size={12}>
+        <Section title="Differences from Companies House"
+          sub={reg?.status === "not_found" ? `Company not found on ${provider}`
+            : reg?.status === "unavailable" ? `${provider} was unavailable` : undefined}>
+          {(st.registry_discrepancies ?? []).length === 0 ? (
+            reg?.status === "unavailable"
+              ? <Alert severity="warning">The comparison could not run because the Companies House lookup was unavailable.</Alert>
+              : <Empty>None.</Empty>
+          ) : (
+            <Stack spacing={1.5}>{st.registry_discrepancies.map((x: Any, i: number) => (
+              <Box key={i}>
+                <Typography variant="body2">
+                  <b>{nice(x.field)}</b>{x.party_id && ` (${x.party_id})`}{x.registry_party_id && ` [added as ${x.registry_party_id}]`}: {plain(x.issue)}. Dealer said <i>{x.supplied ?? "nothing"}</i>, register shows <i>{x.registry ?? "nothing"}</i>{x.officer_id && ` (officer ${x.officer_id})`}
+                </Typography>
+                {x.resolved_by ? (
+                  <Typography variant="caption" color="success.main">
+                    Resolved by {x.resolved_by}{x.resolution_mode ? ` (${nice(x.resolution_mode).toLowerCase()})` : ""}: {x.resolution}
+                    {Array.isArray(x.auto_screened) && x.auto_screened.length > 0 && ` · Screened automatically: ${x.auto_screened.join(", ")}`}
+                  </Typography>
+                ) : p.resolve_discrepancy?.allowed ? (
+                  <Box sx={{ mt: 0.5 }}>
+                    <DiscrepancyDialog
+                      discrepancy={x}
+                      party={x.party_id ? d.parties.find((q) => q.party_id === x.party_id) : undefined}
+                      verificationUrl={reg?.verification_url}
+                      providerName={reg?.provider}
+                      onSubmit={(payload) => act.mutateAsync({ action: "resolve_discrepancy", body: { ...payload, idx: i, _prereq: d.prereq[`disc:${i}`] } })}
+                    />
+                  </Box>
+                ) : <Box sx={{ mt: 0.5 }}><Locked button="Resolve" perm={p.resolve_discrepancy} /></Box>}
+              </Box>))}</Stack>)}
+        </Section>
+      </Grid>
+    </Grid>
+  );
+}
+
+/** "Name (P-n)" for any record that carries a party reference (hits, dispositions). */
+function partyLabel(x: Any): string { return `${x.party_name ?? x.party ?? "?"} (${x.party_id ?? "no ref."})`; }
 function identifiers(q?: Party): string {
   if (!q) return "";
   return [q.dob && `born ${q.dob}`, q.nationality, q.ch_officer_id && `officer ${q.ch_officer_id}`,
@@ -380,87 +530,83 @@ export function ChecksTab({ d }: P) {
   return (
     <Grid container spacing={2}>
       <Grid size={{ xs: 12, lg: 7 }}>
-        <Section title="Check register" sub="Every mandatory party × check from the DT-1 checklist">
+        <Section title="Required checks" sub="Every check each party needs for this type of case">
           {!d.gate ? <Empty>Run preparation first.</Empty> : (
             <TableContainer><Table size="small">
-              <TableHead><TableRow><TableCell>Party</TableCell><TableCell>Check</TableCell><TableCell>Status</TableCell><TableCell>Reason / Evidence</TableCell></TableRow></TableHead>
+              <TableHead><TableRow><TableCell>Party</TableCell><TableCell>Check</TableCell><TableCell>Status</TableCell><TableCell>Reason and evidence</TableCell></TableRow></TableHead>
               <TableBody>{d.gate.check_register.map((c, i) => (
-                <TableRow key={i}><TableCell>{c.party_id === "relationship" ? c.party : `${c.party} (${c.party_id})`}</TableCell><TableCell>{c.check}</TableCell>
+                <TableRow key={i}><TableCell>{c.party_id === "relationship" ? c.party : `${c.party} (${c.party_id})`}</TableCell><TableCell>{nice(c.check)}</TableCell>
                   <TableCell>
                     <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap" useFlexGap>
-                      <Chip size="small" color={statusColor(c.status)} label={c.status + (c.manual ? " · manual" : "")} />
-                      {c.list_version && <Chip size="small" variant="outlined" label={String(c.list_version)} />}
+                      <StatusChip tone={statusTone(c.status)} label={nice(c.status) + (c.manual ? " · by a person" : "")} />
+                      {c.list_version && <Chip size="small" variant="outlined" label={`List ${c.list_version}`} />}
                     </Stack>
                   </TableCell>
                   <TableCell>
-                    {c.reason && <Typography variant="caption" display="block">{c.reason}</Typography>}
+                    {c.reason && <Typography variant="caption" display="block">{plain(c.reason)}</Typography>}
                     {c.tool_used && (
                       <Typography variant="caption" color="text.secondary" display="block">
                         <b>{String(c.tool_used)}</b>{c.check_date ? ` · ${String(c.check_date)}` : ""}
                       </Typography>
                     )}
-                    <EvidenceSources
-                      items={c.evidence_items}
-                      sourcesSearched={c.sources_searched}
-                      fallbackText={c.evidence_ref ? String(c.evidence_ref) : null}
-                      compact
-                    />
+                    <EvidenceSources items={c.evidence_items} sourcesSearched={c.sources_searched}
+                      fallbackText={c.evidence_ref ? String(c.evidence_ref) : null} compact />
                   </TableCell></TableRow>))}</TableBody>
             </Table></TableContainer>)}
         </Section>
       </Grid>
       <Grid size={{ xs: 12, lg: 5 }}>
-        <Section title="Hits awaiting disposition" sub="Only a Financial Crime Analyst can disposition. The agent never clears a hit.">
-          {(st.hits_open ?? []).length === 0 ? <Empty>None open.</Empty> : (
-            <Stack spacing={1.5}>{st.hits_open.map((h: any, i: number) => (
-              <Alert key={i} severity="error" action={p.disposition_hit?.allowed && (
-                <ActionDialog button="Disposition" title={`Disposition: ${partyLabel(h)} / ${h.check}`} submitLabel="Record disposition" color="error"
-                  fields={[{ name: "disposition", label: "Disposition", options: ["false positive", "true match"] },
+        <Section title="Screening matches to review" sub="Only a Financial Crime Analyst can decide. The agents never clear a match.">
+          {(st.hits_open ?? []).length === 0 ? <Empty>None waiting.</Empty> : (
+            <Stack spacing={1.5}>{st.hits_open.map((h: Any, i: number) => (
+              <Alert key={i} severity="error" action={
+                <ActionDialog button="Decide" title={`Screening match: ${partyLabel(h)}, ${nice(h.check)}`} submitLabel="Record decision" color="error"
+                  perm={p.disposition_hit}
+                  fields={[{ name: "disposition", label: "Decision", options: [{ value: "false positive", label: "Not a match (false positive)" },
+                    { value: "true match", label: "Confirmed match" }] },
                   { name: "rationale", label: "Rationale", required: true, multiline: true }]}
                   onSubmit={(v) => act.mutateAsync({ action: "disposition_hit", body: { ...v, idx: i, _prereq: d.prereq[`hit:${i}`] } })}>
                   <Alert severity="warning">
-                    {h.result} for <b>{partyLabel(h)}</b> ({h.check}). {identifiers(d.parties.find((q) => q.party_id === h.party_id)) || "No identifiers on file."}
-                    {" "}A true match halts the case and is escalated; do not tell the dealer (LR-02).
+                    {nice(h.result)} for <b>{partyLabel(h)}</b> ({nice(h.check)}). {identifiers(d.parties.find((q) => q.party_id === h.party_id)) || "No identifiers on file."}
+                    {" "}A confirmed match stops the case and is escalated. Do not tell the dealer.
                   </Alert>
                   <Box sx={{ border: 1, borderColor: "divider", borderRadius: 1.5, p: 1.25 }}>
-                    <Typography variant="caption" fontWeight={600} display="block">Verification sources &amp; evidence</Typography>
+                    <Typography variant="caption" fontWeight={600} display="block">Sources searched and evidence</Typography>
                     <EvidenceSources items={h.evidence_items} sourcesSearched={h.sources_searched} fallbackText={h.evidence_ref ?? "—"} />
                   </Box>
-                </ActionDialog>)}>
-                <Typography variant="body2"><b>{h.result}</b> — {partyLabel(h)} / {h.check}</Typography>
+                </ActionDialog>}>
+                <Typography variant="body2"><b>{nice(h.result)}</b>: {partyLabel(h)}, {nice(h.check)}</Typography>
                 <EvidenceSources items={h.evidence_items} sourcesSearched={h.sources_searched} fallbackText={h.evidence_ref} compact />
               </Alert>))}</Stack>)}
-          {(st.hit_dispositions ?? []).map((x: any, i: number) => (
-            <Typography key={i} variant="caption" display="block" sx={{ mt: 1 }}>{partyLabel(x)}/{x.check}: <b>{x.disposition}</b> by {x.by} — {x.rationale}</Typography>))}
+          {(st.hit_dispositions ?? []).map((x: Any, i: number) => (
+            <Typography key={i} variant="caption" display="block" sx={{ mt: 1 }}>{partyLabel(x)}, {nice(x.check)}: <b>{x.disposition}</b> by {x.by}. {x.rationale}</Typography>))}
         </Section>
-        <Section title="Customer Risk Assessment">
+        <Section title="Customer risk assessment">
           {st.cra_recorded_by ? (<Stack spacing={0.5}><Typography color="success.main"><CheckCircleIcon fontSize="small" sx={{ verticalAlign: "middle", mr: 0.5 }} />
-            {st.cra?.outcome} — recorded by {st.cra_recorded_by}</Typography>{st.cra && <Typography variant="body2">{st.cra.basis}</Typography>}</Stack>)
-            : p.record_cra?.allowed ? (
-              <ActionDialog button="Record CRA" title="Customer Risk Assessment" submitLabel="Record CRA"
-                fields={[{ name: "outcome", label: "Outcome", options: ["low", "medium", "high"] }, { name: "basis", label: "Basis", required: true, multiline: true }]}
-                onSubmit={(v) => act.mutateAsync({ action: "record_cra", body: v })} />)
-              : <Empty>Awaiting the assessor.</Empty>}
+            {label(String(st.cra?.outcome ?? ""))} risk, recorded by {st.cra_recorded_by}</Typography>{st.cra && <Typography variant="body2">{st.cra.basis}</Typography>}</Stack>)
+            : <ActionDialog button="Record risk assessment" title="Customer risk assessment" submitLabel="Record"
+              perm={p.record_cra}
+              fields={[{ name: "outcome", label: "Risk", options: [{ value: "low", label: "Low" }, { value: "medium", label: "Medium" }, { value: "high", label: "High" }] },
+              { name: "basis", label: "Basis", required: true, multiline: true }]}
+              onSubmit={(v) => act.mutateAsync({ action: "record_cra", body: v })} />}
         </Section>
-        {p.record_manual_check?.allowed && (
-          <Section title="Manual check" sub="REQ-035 / REQ-092: evidence is mandatory">
-            <ActionDialog button="Record a manual check" title="Record a manual check" submitLabel="Record" variant="outlined"
-              fields={[{
-                name: "party_id", label: "Party", required: true,
-                options: d.parties.map((q) => ({ value: q.party_id, label: `${q.name} (${q.party_id})` }))
-              },
-              { name: "check", label: "Check", options: ["kyc", "aml", "sanctions", "idv", "adverse_media"] },
-              { name: "result", label: "Result", options: ["clear", "potential_match", "unavailable", "idv_failed"] },
-              { name: "tool_used", label: "Source or tool used", required: true },
-              { name: "evidence_ref", label: "Evidence reference", required: true }]}
-              onSubmit={(v) => act.mutateAsync({ action: "record_manual_check", body: v })} />
-          </Section>)}
+        <Section title="Record a check done by hand" sub="Evidence is required">
+          <ActionDialog button="Record a manual check" title="Record a manual check" submitLabel="Record" variant="outlined"
+            perm={p.record_manual_check}
+            fields={[{ name: "party_id", label: "Party", required: true,
+              options: d.parties.map((q) => ({ value: q.party_id, label: `${q.name} (${q.party_id})` })) },
+            { name: "check", label: "Check", options: ["kyc", "aml", "sanctions", "idv", "adverse_media"].map((c) => ({ value: c, label: nice(c) })) },
+            { name: "result", label: "Result", options: ["clear", "potential_match", "unavailable", "idv_failed"].map((c) => ({ value: c, label: nice(c) })) },
+            { name: "tool_used", label: "Source or service used", required: true },
+            { name: "evidence_ref", label: "Evidence reference", required: true }]}
+            onSubmit={(v) => act.mutateAsync({ action: "record_manual_check", body: v })} />
+        </Section>
       </Grid>
     </Grid>
   );
 }
 
-// ---------------------------------------------------------------- Analysis
+// ---------------------------------------------------------------- Financials
 const fmtVal = (v: number | string) => (typeof v === "number" ? fmtMoney(v) : v);
 const BASIS: Record<string, string> = {
   audited: "audited", unaudited_accounts: "unaudited accounts", management: "management accounts",
@@ -469,92 +615,93 @@ const BASIS: Record<string, string> = {
 
 export function AnalysisTab({ d }: P) {
   const st = d.state, act = useAct(d.sid), p = d.permissions;
-  const md = Object.entries(st.measures_detail ?? {}) as [string, any][];
+  const md = Object.entries(st.measures_detail ?? {}) as [string, Any][];
   const recon = d.reconciliation ?? [];
   const open = recon.filter((r) => r.severity === "BLOCK" && !r.explained);
-  const used = new Set((st.financial_statements ?? []).map((s: any) => s.version_id));
-  const versions: any[] = st.financial_statement_versions ?? st.financial_statements ?? [];
+  const used = new Set((st.financial_statements ?? []).map((s: Any) => s.version_id));
+  const versions: Any[] = st.financial_statement_versions ?? st.financial_statements ?? [];
   const mb = st.measures_basis ?? {};
   return (
     <Grid container spacing={2}>
       <Grid size={12}>
-        <Section title="Measures" sub={"Deterministic BA pack section N definitions; confirm against Credit policy (OQ-04, OQ-09)"
+        <Section title="Key measures" sub={"Calculated the same way every time; definitions still to be confirmed with Credit policy"
           + (mb.latest ? ` · latest period ${mb.latest.period_end} (${BASIS[mb.latest.basis] ?? mb.latest.basis ?? "accounts"})` : "")
           + (mb.prior ? ` · prior ${mb.prior.period_end} (${BASIS[mb.prior.basis] ?? mb.prior.basis ?? "accounts"})` : "")}>
           {md.length === 0 ? <Empty>Not calculated yet.</Empty> : (
             <Grid container spacing={1.5}>{md.map(([k, v]) => (
               <Grid key={k} size={{ xs: 12, sm: 6, md: 4, lg: 3 }}>
                 <Box sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5, height: "100%" }}>
-                  <Typography variant="caption" color="text.secondary">{v.calc} · {label(k)}</Typography>
+                  <Typography variant="caption" color="text.secondary">{label(k)}</Typography>
                   <Typography variant="h6" sx={{ fontVariantNumeric: "tabular-nums" }}>{v.display}</Typography>
                   {(v.basis ?? []).length > 0 && <Typography variant="caption" color="text.secondary" display="block">Based on {v.basis.join(", ")}</Typography>}
-                  {v.flags.map((f: string) => <Chip key={f} size="small" color="warning" variant="outlined" label={f} sx={{ mt: 0.5, mr: 0.5 }} />)}
+                  {v.flags.map((f: string) => <Chip key={f} size="small" color="warning" variant="outlined" icon={<WarningAmberIcon />} label={plain(f)} sx={{ mt: 0.5, mr: 0.5 }} />)}
                 </Box>
               </Grid>))}</Grid>)}
         </Section>
       </Grid>
       <Grid size={12}>
-        <Section title="Reconciliation" sub={recon.length === 0 ? "Figures checked against each other: totals, opening vs closing, versions, documents"
-          : `${open.length} difference(s) to correct or explain before submission (DT-2 R5) · ${recon.length} item(s) in all`}>
+        <Section title="Do the figures agree?" sub={recon.length === 0 ? "Totals, opening against closing balances, versions and documents are checked against each other"
+          : `${open.length} difference${open.length === 1 ? "" : "s"} to correct or explain before submission · ${recon.length} in all`}>
           {recon.length === 0 ? <Empty>No differences found.</Empty> : (
             <Stack spacing={1.5}>{recon.map((r) => (
               <Box key={r.key} sx={{ border: 1, borderColor: r.explained ? "divider" : r.severity === "BLOCK" ? "error.light" : "warning.light", borderRadius: 2, p: 1.5 }}>
-                <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }}>
-                  <Chip size="small" label={r.kind.replace("_", " ")} variant="outlined" />
-                  <Chip size="small" label={r.explained ? "explained" : r.severity === "BLOCK" ? "blocks" : "advisory"}
-                    color={r.explained ? "success" : r.severity === "BLOCK" ? "error" : "warning"} />
-                  <Typography variant="body2" fontWeight={600}>{r.description}</Typography>
+                <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }} flexWrap="wrap" useFlexGap>
+                  <Chip size="small" label={nice(r.kind)} variant="outlined" />
+                  <StatusChip tone={r.explained ? "success" : r.severity === "BLOCK" ? "error" : "warning"}
+                    label={r.explained ? "Explained" : r.severity === "BLOCK" ? "Blocks submission" : "For information"} />
+                  <Typography variant="body2" fontWeight={600}>{plain(r.description)}</Typography>
                 </Stack>
                 <Table size="small"><TableBody>{r.values.map((v, i) => (
                   <TableRow key={i}><TableCell>{v.label}</TableCell><TableCell align="right" sx={{ fontVariantNumeric: "tabular-nums" }}>{fmtVal(v.value)}</TableCell>
                     <TableCell><Typography variant="caption" color="text.secondary">{v.source}</Typography></TableCell></TableRow>))}
                   {r.difference !== null && <TableRow><TableCell><b>Difference</b></TableCell><TableCell align="right"><b>{fmtMoney(r.difference)}</b></TableCell>
-                    <TableCell><Typography variant="caption" color="text.secondary">tolerance {r.tolerance ?? "—"}</Typography></TableCell></TableRow>}
+                    <TableCell><Typography variant="caption" color="text.secondary">allowed: {r.tolerance ?? "not set"}</Typography></TableCell></TableRow>}
                 </TableBody></Table>
                 {r.explained ? <Typography variant="caption" color="success.main">Explained by {r.explained.by} on {r.explained.date}: {r.explained.explanation}</Typography>
-                  : r.severity === "BLOCK" && (p.explain_difference?.allowed ? (
-                    <Box sx={{ mt: 1 }}><ActionDialog button="Explain" title="Explain financial difference" submitLabel="Record explanation" variant="outlined"
+                  : r.severity === "BLOCK" && (
+                    <Box sx={{ mt: 1 }}><ActionDialog button="Explain" title="Explain a financial difference" submitLabel="Record explanation" variant="outlined"
+                      perm={p.explain_difference}
                       fields={[{ name: "explanation", label: "Why the figures differ, or why they are acceptable", required: true, multiline: true }]}
                       onSubmit={(v) => act.mutateAsync({ action: "explain_difference", body: { ...v, key: r.key, _prereq: d.prereq[`rec:${r.key}`] } })}>
-                      <Alert severity="warning">{r.description}. {r.action}. If the figures are wrong, correct them and run preparation again instead.</Alert>
+                      <Alert severity="warning">{plain(r.description)}. {plain(r.action)}. If the figures are wrong, correct them and run preparation again instead.</Alert>
                       <Box sx={{ border: 1, borderColor: "divider", borderRadius: 1.5, p: 1 }}>
-                        <Typography variant="caption" fontWeight={600} display="block" sx={{ mb: 0.5 }}>Captured figures &amp; source citations</Typography>
+                        <Typography variant="caption" fontWeight={600} display="block" sx={{ mb: 0.5 }}>Figures and where they came from</Typography>
                         <Table size="small"><TableBody>{r.values.map((v, vi) => (
                           <TableRow key={vi}><TableCell>{v.label}</TableCell><TableCell align="right" sx={{ fontVariantNumeric: "tabular-nums" }}>{fmtVal(v.value)}</TableCell>
                             <TableCell><Typography variant="caption" color="text.secondary">{v.source ?? "—"}</Typography></TableCell></TableRow>))}</TableBody></Table>
                       </Box>
-                    </ActionDialog></Box>) : <Denied reason={p.explain_difference?.reason} />)}
+                    </ActionDialog></Box>)}
               </Box>))}</Stack>)}
         </Section>
       </Grid>
       <Grid size={{ xs: 12, md: 6 }}>
-        <Section title="Data quality flags">
-          {(st.financial_quality_flags ?? []).length === 0 ? <Empty>None.</Empty> : st.financial_quality_flags.map((f: any, i: number) => (
-            <Alert key={i} severity="warning" sx={{ mb: 1 }}>{f.flag} — {f.action}</Alert>))}
+        <Section title="Data quality">
+          {(st.financial_quality_flags ?? []).length === 0 ? <Empty>No concerns.</Empty> : st.financial_quality_flags.map((f: Any, i: number) => (
+            <Alert key={i} severity="warning" sx={{ mb: 1 }}>{plain(f.flag)}: {plain(f.action)}</Alert>))}
         </Section>
       </Grid>
       <Grid size={{ xs: 12, md: 6 }}>
-        <Section title="Borrowing profile">
+        <Section title="Borrowing">
           {(st.borrowing_profile ?? []).length === 0 ? <Empty>No facilities recorded.</Empty> : (
-            <Table size="small"><TableHead><TableRow><TableCell>Line</TableCell><TableCell align="right">Drawn</TableCell><TableCell align="right">Limit</TableCell><TableCell>Utilisation</TableCell></TableRow></TableHead>
-              <TableBody>{st.borrowing_profile.map((b: any, i: number) => (
+            <Table size="small"><TableHead><TableRow><TableCell>Facility</TableCell><TableCell align="right">Drawn (£)</TableCell><TableCell align="right">Limit (£)</TableCell><TableCell>Used</TableCell></TableRow></TableHead>
+              <TableBody>{st.borrowing_profile.map((b: Any, i: number) => (
                 <TableRow key={i}><TableCell>{b.lending_line}</TableCell><TableCell align="right">{fmtMoney(b.drawn)}</TableCell>
                   <TableCell align="right">{fmtMoney(b.limit)}</TableCell><TableCell>{b.utilisation}</TableCell></TableRow>))}</TableBody></Table>)}
-          {st.security && <Typography variant="body2" sx={{ mt: 1 }}>Security: {st.security.description}, {fmtMoney(st.security.value)} ({st.security.basis}, {st.security.date})</Typography>}
+          {st.security && <Typography variant="body2" sx={{ mt: 1 }}>Security: {st.security.description}, £{fmtMoney(st.security.value)} ({st.security.basis}, {st.security.date})</Typography>}
         </Section>
       </Grid>
       <Grid size={12}>
-        <Section title="Financial statements" sub="Every version is kept; the analysis uses the best basis per period (policy financial_basis_precedence)">
+        <Section title="Financial statements" sub="Every version is kept; the analysis uses the most reliable one for each period">
           {versions.length === 0 ? <Empty>None recorded.</Empty> : (
             <TableContainer><Table size="small">
               <TableHead><TableRow><TableCell>Period end</TableCell><TableCell>Basis</TableCell><TableCell>Used</TableCell><TableCell>Currency</TableCell><TableCell>Source</TableCell><TableCell>Figures</TableCell></TableRow></TableHead>
-              <TableBody>{versions.map((s: any) => {
+              <TableBody>{versions.map((s: Any) => {
                 const basis = s.basis ?? (s.audited ? "audited" : "unaudited_accounts");
                 const isUsed = s.id ? used.has(s.id) : true;
                 return (
                   <TableRow key={s.id ?? s.period_end} sx={{ opacity: isUsed ? 1 : 0.6 }}><TableCell>{s.period_end}{s.period_months && s.period_months !== 12 ? ` (${s.period_months} months)` : ""}</TableCell>
-                    <TableCell>{basis === "audited" ? BASIS[basis] : <Chip size="small" color="warning" label={BASIS[basis] ?? basis} />}</TableCell>
-                    <TableCell>{isUsed ? <Chip size="small" color="success" variant="outlined" label="used" /> : "superseded"}</TableCell>
+                    <TableCell>{basis === "audited" ? BASIS[basis] : <StatusChip tone="warning" label={BASIS[basis] ?? basis} />}</TableCell>
+                    <TableCell>{isUsed ? <StatusChip tone="success" variant="outlined" label="Used" /> : "Replaced"}</TableCell>
                     <TableCell>{s.currency}</TableCell><TableCell>{s.source}</TableCell>
                     <TableCell><Typography variant="caption">{Object.entries(s.figures).map(([k, v]) =>
                       `${label(k)} ${fmtMoney(v as number)}${s.refs?.[k] ? ` [${String(s.refs[k]).split(":").slice(1).join(":")}]` : ""}`).join(" · ")}</Typography></TableCell></TableRow>);
@@ -567,36 +714,45 @@ export function AnalysisTab({ d }: P) {
 }
 
 // ---------------------------------------------------------------- Narrative
+/** An evidence reference, linked to the case document it names when there is one. */
+function EvidenceRef({ d, text }: { d: CaseDetail; text: string }) {
+  const doc = (d.state.documents ?? []).find((x: Any) => text.includes(x.doc_id) || text.includes(x.filename));
+  if (!doc) return <Chip size="small" label={text} sx={{ mr: 0.5, mb: 0.5 }} />;
+  const shown = text.replace(doc.doc_id, doc.filename);
+  return <Chip size="small" component="a" clickable href={docUrl(d.sid, doc.doc_id)} target="_blank" rel="noopener noreferrer"
+    icon={<OpenInNewIcon />} label={shown} sx={{ mr: 0.5, mb: 0.5 }} />;
+}
+
 export function NarrativeTab({ d }: P) {
   const st = d.state, act = useAct(d.sid), p = d.permissions;
   const [editing, setEditing] = useState<Record<string, string | undefined>>({});
-  const sections = Object.entries(st.sections ?? {}) as [string, any][];
+  const sections = Object.entries(st.sections ?? {}) as [string, Any][];
   if (!sections.length) return <Section title="Narrative"><Empty>No sections drafted yet.</Empty></Section>;
-  const review = (name: string, decision: string, text?: string) =>
-    act.mutateAsync({ action: "review_section", body: { section: name, decision, text, _prereq: d.prereq[`sec:${name}`] } })
+  const review = (name: string, decision: string, extra: Record<string, string> = {}) =>
+    act.mutateAsync({ action: "review_section", body: { section: name, decision, ...extra, _prereq: d.prereq[`sec:${name}`] } })
       .then(() => setEditing({ ...editing, [name]: undefined }));
   return (
     <Stack spacing={2}>
       {sections.map(([name, s]) => {
-        const findings = (st.critic_findings ?? []).filter((f: any) => f.section === name);
+        const findings = (st.critic_findings ?? []).filter((f: Any) => f.section === name);
         const ed = editing[name];
         return (
-          <Section key={name} title={<>{label(name)} <Typography component="span" variant="caption" color="text.secondary">v{s.version}</Typography></>}
-            action={s.reviewed ? <Chip color="success" size="small" icon={<CheckCircleIcon />} label={`Accepted by ${s.reviewed_by ?? "owner"}`} />
-              : <Chip color="warning" size="small" icon={<WarningAmberIcon />} label="Non-human draft — needs review" />}>
+          <Section key={name} title={<>{label(name)} <Typography component="span" variant="caption" color="text.secondary">version {s.version}</Typography></>}
+            action={s.reviewed ? <StatusChip tone="success" label={`Accepted by ${s.reviewed_by ?? "owner"}`} />
+              : <StatusChip tone="warning" label="Drafted by the agents: needs your review" />}>
             <Grid container spacing={2}>
               <Grid size={{ xs: 12, md: 8 }}>
                 {ed !== undefined ? <TextField multiline minRows={6} fullWidth value={ed} onChange={(e) => setEditing({ ...editing, [name]: e.target.value })} />
                   : <Typography variant="body2" sx={{ whiteSpace: "pre-wrap" }}>{s.text}</Typography>}
               </Grid>
               <Grid size={{ xs: 12, md: 4 }}>
-                <Typography variant="subtitle2">Evidence cited</Typography>
-                {(s.evidence ?? []).length ? s.evidence.map((e: string) => <Chip key={e} size="small" label={e} sx={{ mr: 0.5, mb: 0.5 }} />)
-                  : <Typography variant="caption" color="error">None cited (ARCH-G08)</Typography>}
-                {findings.map((f: any, i: number) => <Alert key={i} severity="warning" sx={{ mt: 1 }}>Critic: {f.issue} — {f.required_change}</Alert>)}
+                <Typography variant="subtitle2">Evidence relied on</Typography>
+                {(s.evidence ?? []).length ? s.evidence.map((e: string) => <EvidenceRef key={e} d={d} text={e} />)
+                  : <Typography variant="caption" color="error">No evidence cited: every statement must point to its evidence</Typography>}
+                {findings.map((f: Any, i: number) => <Alert key={i} severity="warning" sx={{ mt: 1 }}>Reviewer agent: {plain(f.issue)}. {plain(f.required_change)}</Alert>)}
                 {d.diffs[name] && (
                   <Accordion disableGutters variant="outlined" sx={{ mt: 1 }}>
-                    <AccordionSummary expandIcon={<ExpandMoreIcon />}><Typography variant="body2">Changes from previous version</Typography></AccordionSummary>
+                    <AccordionSummary expandIcon={<ExpandMoreIcon />}><Typography variant="body2">Changes from the previous version</Typography></AccordionSummary>
                     <AccordionDetails><Box component="pre" sx={{ fontSize: 12, overflowX: "auto", m: 0 }}>{d.diffs[name]}</Box></AccordionDetails>
                   </Accordion>)}
               </Grid>
@@ -606,10 +762,14 @@ export function NarrativeTab({ d }: P) {
                 {ed === undefined ? (<>
                   <Button variant="contained" color="success" disabled={act.isPending} onClick={() => review(name, "accept")}>Accept</Button>
                   <Button variant="outlined" onClick={() => setEditing({ ...editing, [name]: s.text })}>Amend</Button>
-                  <Button variant="outlined" color="error" disabled={act.isPending} onClick={() => review(name, "reject")}>Reject</Button></>)
-                  : (<><Button variant="contained" disabled={act.isPending || !ed.trim()} onClick={() => review(name, "amend", ed)}>Save amended text</Button>
+                  <ActionDialog button="Reject" title={`Reject ${label(name)}`} submitLabel="Reject section" variant="outlined" color="error"
+                    fields={[{ name: "reason", label: "Why it is rejected, so it can be redrafted", required: true, multiline: true }]}
+                    onSubmit={(v) => review(name, "reject", { reason: v.reason })}>
+                    <Typography variant="body2" color="text.secondary">The section is removed from the pack and has to be drafted again.</Typography>
+                  </ActionDialog></>)
+                  : (<><Button variant="contained" disabled={act.isPending || !ed.trim()} onClick={() => review(name, "amend", { text: ed })}>Save amended text</Button>
                     <Button onClick={() => setEditing({ ...editing, [name]: undefined })}>Cancel</Button></>)}
-              </Stack>) : <Box sx={{ mt: 1 }}><Denied reason={p.review_section?.reason} /></Box>)}
+              </Stack>) : <Box sx={{ mt: 1 }}><Locked button="Review" perm={p.review_section} /></Box>)}
           </Section>);
       })}
     </Stack>
@@ -622,25 +782,27 @@ export function RequestTab({ d }: P) {
   return (
     <Grid container spacing={2}>
       <Grid size={{ xs: 12, md: 7 }}>
-        <Section title="Lending request" sub="As proposed by the preparer (REQ-055..059)">
+        <Section title="Lending request" sub="As proposed by the preparer">
           {!lr ? <Empty>Not recorded yet.</Empty> : <KV rows={[
-            ["Facility", lr.facility_type], ["Amount", fmtMoney(lr.amount)], ["Current limit", fmtMoney(lr.current_limit)],
+            ["Facility", lr.facility_type && label(lr.facility_type)], ["Amount", lr.amount != null && `£${fmtMoney(lr.amount)}`],
+            ["Current limit", lr.current_limit != null && `£${fmtMoney(lr.current_limit)}`],
             ["Purpose", lr.purpose], ["Change requested", lr.change_requested], ["Terms", lr.terms], ["Pricing", lr.pricing],
-            ["Type-specific detail", lr.type_specific_detail], ["Preparer", lr.preparer]]} />}
+            ["Other detail", lr.type_specific_detail], ["Preparer", lr.preparer]]} />}
         </Section>
       </Grid>
       <Grid size={{ xs: 12, md: 5 }}>
-        <Section title="Pricing and terms authorisation" sub="Pricing authority only, never the preparer (BR-E02)">
+        <Section title="Pricing and terms authorisation" sub="By a pricing authority, never by the person who prepared the request">
           {st.pricing_authorised_by ? <Alert severity="success">Authorised by {st.pricing_authorised_by}</Alert>
             : !lr ? <Empty>Waiting for the lending request.</Empty>
-              : p.authorise_pricing?.allowed ? (
+              : (
                 <ActionDialog button="Authorise pricing and terms" title="Authorise pricing and terms" submitLabel="Authorise"
+                  perm={p.authorise_pricing}
                   onSubmit={() => act.mutateAsync({ action: "authorise_pricing", body: { _prereq: d.prereq.pricing } })}>
                   <Alert severity="info">You are authorising the request as proposed by <b>{lr.preparer}</b>.</Alert>
-                  <KV rows={[["Facility", lr.facility_type], ["Amount", fmtMoney(lr.amount)], ["Terms", lr.terms], ["Pricing", lr.pricing],
-                  ["Utilisation", st.measures_detail?.utilisation_pct?.display], ["Security cover", st.measures_detail?.security_cover_x?.display]]} />
-                </ActionDialog>)
-                : <><Empty>Awaiting the pricing authority.</Empty><Denied reason={p.authorise_pricing?.reason} /></>}
+                  <KV rows={[["Facility", lr.facility_type && label(lr.facility_type)], ["Amount", lr.amount != null && `£${fmtMoney(lr.amount)}`],
+                    ["Terms", lr.terms], ["Pricing", lr.pricing],
+                  ["Facility used", st.measures_detail?.utilisation_pct?.display], ["Security cover", st.measures_detail?.security_cover_x?.display]]} />
+                </ActionDialog>)}
         </Section>
       </Grid>
     </Grid>
@@ -652,31 +814,35 @@ export function SubmissionTab({ d }: P) {
   const st = d.state, g = d.gate, act = useAct(d.sid), p = d.permissions;
   return (
     <Stack spacing={2}>
-      <Section title="Submission to Credit" sub="Only the accountable case owner authorises (BR-E01)">
+      <Section title="Submission to Credit" sub="Only the case owner can authorise it">
         {st.submitted ? (
-          <Alert severity="success">Submitted {st.submitted.date} by {st.submitted.by} — pack version {st.submitted.pack_version},
-            fingerprint <code>{st.submitted.sha256.slice(0, 16)}…</code><br /><Typography variant="caption">{st.submitted.receipt}</Typography></Alert>)
-          : st.submission_authorised_by ? <Alert severity="info">Authorised by {st.submission_authorised_by}. Use <b>Run submission</b> above to transmit.</Alert>
+          <Alert severity="success">Submitted on {st.submitted.date} by {st.submitted.by}: pack version {st.submitted.pack_version}.{" "}
+            <Link href={packUrl(d.sid, st.submitted.pack_version)} target="_blank" rel="noopener noreferrer">Open the pack</Link>
+            <br /><Typography variant="caption">Receipt: {st.submitted.receipt} · fingerprint <code>{st.submitted.sha256.slice(0, 16)}…</code></Typography></Alert>)
+          : st.submission_authorised_by ? <Alert severity="info">Authorised by {st.submission_authorised_by}. Use <b>Send to Credit</b> at the top of the page.</Alert>
             : !g ? <Empty>Run preparation first.</Empty> : (
               <Stack spacing={1.5}>
                 <Stack direction="row" spacing={1} alignItems="center">
                   {g.submission_may_be_authorised ? <CheckCircleIcon color="success" /> : <ErrorIcon color="error" />}
-                  <Typography>Gate <b>{g.result}</b>, completeness {g.completeness.display}{g.gaps.length ? ` — ${g.gaps.length} blocking gap(s) on the Gate tab` : ""}</Typography>
+                  <Typography>{GATE[g.result] ?? g.result}, pack {g.completeness.display} complete
+                    {g.gaps.length ? ` · ${g.gaps.length} blocking item${g.gaps.length === 1 ? "" : "s"}` : ""}</Typography>
+                  {g.gaps.length > 0 && <GoTo sid={d.sid} tab="gate">See what's blocking</GoTo>}
                 </Stack>
-                {p.authorise_submission?.allowed ? (
-                  <Box><ActionDialog button="Authorise submission" title="Authorise submission to Credit" submitLabel="Authorise submission"
-                    disabled={!g.submission_may_be_authorised}
-                    onSubmit={() => act.mutateAsync({ action: "authorise_submission", body: { _prereq: d.prereq.submission } })}>
-                    <Alert severity="info">Gate {g.result} · completeness {g.completeness.display} · {Object.keys(st.sections ?? {}).length} accepted sections.
-                      The pack will be stored as an unalterable version when transmitted.</Alert>
-                  </ActionDialog></Box>) : <Denied reason={p.authorise_submission?.reason} />}
+                <Box><ActionDialog button="Authorise submission" title="Authorise submission to Credit" submitLabel="Authorise submission"
+                  perm={p.authorise_submission} disabled={!g.submission_may_be_authorised}
+                  onSubmit={() => act.mutateAsync({ action: "authorise_submission", body: { _prereq: d.prereq.submission } })}>
+                  <Alert severity="info">{GATE[g.result] ?? g.result} · pack {g.completeness.display} complete · {Object.keys(st.sections ?? {}).length} narrative sections accepted.
+                    The pack is stored as a version that cannot be changed when it is sent.</Alert>
+                </ActionDialog></Box>
               </Stack>)}
       </Section>
-      <Section title="Pack versions" sub="Immutable once written (REQ-064)">
+      <Section title="Pack versions" sub="A version never changes once written">
         {d.packs.length === 0 ? <Empty>None yet.</Empty> : (
-          <Table size="small"><TableHead><TableRow><TableCell>Version</TableCell><TableCell>Created</TableCell><TableCell>By</TableCell><TableCell>Reason</TableCell><TableCell>SHA-256</TableCell></TableRow></TableHead>
+          <Table size="small"><TableHead><TableRow><TableCell>Version</TableCell><TableCell>Created</TableCell><TableCell>By</TableCell><TableCell>Reason</TableCell><TableCell>Fingerprint</TableCell></TableRow></TableHead>
             <TableBody>{d.packs.map((x) => (
-              <TableRow key={x.id}><TableCell>{x.version}</TableCell><TableCell>{x.created_at.slice(0, 19)}</TableCell><TableCell>{x.created_by}</TableCell>
+              <TableRow key={x.id}>
+                <TableCell><Link href={packUrl(d.sid, x.version)} target="_blank" rel="noopener noreferrer" underline="hover">Version {x.version}</Link></TableCell>
+                <TableCell>{x.created_at.slice(0, 16).replace("T", " ")}</TableCell><TableCell>{x.created_by}</TableCell>
                 <TableCell>{x.reason}</TableCell><TableCell><code>{x.sha256.slice(0, 16)}…</code></TableCell></TableRow>))}</TableBody></Table>)}
       </Section>
     </Stack>
@@ -689,48 +855,51 @@ export function CreditTab({ d }: P) {
   return (
     <Grid container spacing={2}>
       <Grid size={{ xs: 12, md: 7 }}>
-        <Section title="Credit queries" action={p.raise_query?.allowed && st.submitted && (
-          <ActionDialog button="Raise query" title="Raise a Credit query" submitLabel="Raise query" variant="outlined"
-            fields={[{ name: "text", label: "Query for the case owner", required: true, multiline: true }]}
+        <Section title="Questions from Credit" action={st.submitted && (
+          <ActionDialog button="Ask a question" title="Ask the case owner a question" submitLabel="Send question" variant="outlined"
+            perm={p.raise_query}
+            fields={[{ name: "text", label: "Question for the case owner", required: true, multiline: true }]}
             onSubmit={(v) => act.mutateAsync({ action: "raise_query", body: v })} />)}>
-          {d.queries.length === 0 ? <Empty>No queries.</Empty> : (
+          {d.queries.length === 0 ? <Empty>No questions.</Empty> : (
             <Stack spacing={1.5}>{d.queries.map((q) => (
               <Box key={q.id} sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
-                <Stack direction="row" justifyContent="space-between"><Typography variant="body2"><b>#{q.id}</b> {q.text}</Typography>
-                  <Chip size="small" color={q.status === "resolved" ? "success" : "warning"} label={q.status} /></Stack>
-                <Typography variant="caption" color="text.secondary">Raised by {q.raised_by} · owner {q.owner}</Typography>
-                {q.status === "resolved" ? <Typography variant="body2" sx={{ mt: 0.5 }}>Resolution: {q.resolution}</Typography>
-                  : p.resolve_query?.allowed && <ResolveQuery sid={d.sid} id={q.id} />}
+                <Stack direction="row" justifyContent="space-between" spacing={1}><Typography variant="body2"><b>#{q.id}</b> {q.text}</Typography>
+                  <StatusChip tone={q.status === "resolved" ? "success" : "warning"} label={nice(q.status)} /></Stack>
+                <Typography variant="caption" color="text.secondary">Asked by {q.raised_by} · for {q.owner}</Typography>
+                {q.status === "resolved" ? <Typography variant="body2" sx={{ mt: 0.5 }}>Answer: {q.resolution}</Typography>
+                  : <ResolveQuery d={d} id={q.id} />}
               </Box>))}</Stack>)}
         </Section>
       </Grid>
       <Grid size={{ xs: 12, md: 5 }}>
-        <Section title="Credit outcome" sub="Recorded only by a Credit Underwriter, from Credit's own assessment">
+        <Section title="Credit decision" sub="Recorded only by a Credit Underwriter, from Credit's own assessment">
           {st.credit_outcome ? (<Stack spacing={1}>
-            <Alert severity={st.credit_outcome === "declined" ? "error" : "success"}><b>{st.credit_outcome}</b> — {st.outcome_recorded_by}, {st.outcome_date}{st.credit_decision_reference ? `, ref ${st.credit_decision_reference}` : ""}</Alert>
+            <Alert severity={st.credit_outcome === "declined" ? "error" : "success"}><b>{label(st.credit_outcome)}</b>: {st.outcome_recorded_by}, {st.outcome_date}{st.credit_decision_reference ? `, reference ${st.credit_decision_reference}` : ""}</Alert>
             {(st.conditions ?? []).map((c: string, i: number) => <Typography key={i} variant="body2">Condition: {c}</Typography>)}</Stack>)
-            : p.record_outcome?.allowed && st.submitted ? (
-              <ActionDialog button="Record outcome" title="Record Credit outcome" submitLabel="Record outcome"
-                fields={[{ name: "outcome", label: "Outcome", options: ["approved", "approved with conditions", "declined", "referred"] },
-                { name: "reference", label: "Credit reference" }, { name: "conditions", label: "Conditions (one per line)", multiline: true }]}
+            : st.submitted ? (
+              <ActionDialog button="Record decision" title="Record Credit's decision" submitLabel="Record decision"
+                perm={p.record_outcome}
+                fields={[{ name: "outcome", label: "Decision", options: ["approved", "approved with conditions", "declined", "referred"].map((o) => ({ value: o, label: label(o) })) },
+                { name: "reference", label: "Credit's reference" }, { name: "conditions", label: "Conditions (one per line)", multiline: true }]}
                 onSubmit={(v) => act.mutateAsync({ action: "record_outcome", body: v })} />)
-              : <Empty>{st.submitted ? "Awaiting Credit." : "Not submitted yet."}</Empty>}
+              : <Empty>Not sent to Credit yet.</Empty>}
         </Section>
       </Grid>
     </Grid>
   );
 }
 
-function ResolveQuery({ sid, id }: { sid: string; id: number }) {
-  const act = useAct(sid);
+function ResolveQuery({ d, id }: { d: CaseDetail; id: number }) {
+  const act = useAct(d.sid);
   const [changed, setChanged] = useState(false);
   return (
     <Box sx={{ mt: 1 }}>
-      <ActionDialog button="Resolve" title={`Resolve query #${id}`} submitLabel="Resolve" variant="outlined"
-        fields={[{ name: "resolution", label: "Resolution", required: true, multiline: true }]}
+      <ActionDialog button="Answer" title={`Answer question #${id}`} submitLabel="Send answer" variant="outlined"
+        perm={d.permissions.resolve_query}
+        fields={[{ name: "resolution", label: "Answer", required: true, multiline: true }]}
         onSubmit={(v) => act.mutateAsync({ action: "resolve_query", body: { ...v, query_id: id, pack_changed: changed } })}>
         <FormControlLabel control={<Switch checked={changed} onChange={(e) => setChanged(e.target.checked)} />}
-          label="The response changed the pack (creates a new pack version)" />
+          label="The answer changed the pack (a new pack version is created)" />
       </ActionDialog>
     </Box>
   );
@@ -742,38 +911,41 @@ export function HandoffsTab({ d }: P) {
   return (
     <Grid container spacing={2}>
       <Grid size={{ xs: 12, md: 7 }}>
-        <Section title="Post-approval handoffs" sub="Start only after Credit's approval; approved terms pass unchanged (BR-P06, BR-P07)">
+        <Section title="Post-approval handoffs" sub="Start only after Credit approves; the approved terms are passed on unchanged">
           {(st.handoffs ?? []).length === 0 ? <Empty>Handoffs start once approval is recorded and post-approval has run.</Empty> : (
             <Table size="small"><TableHead><TableRow><TableCell>Task</TableCell><TableCell>Status</TableCell><TableCell>Owner</TableCell><TableCell /></TableRow></TableHead>
-              <TableBody>{st.handoffs.map((h: any, i: number) => (
+              <TableBody>{st.handoffs.map((h: Any, i: number) => (
                 <TableRow key={i}><TableCell>{h.task}</TableCell>
-                  <TableCell><Chip size="small" color={["complete", "closed"].includes(h.status) ? "success" : "default"} label={h.status} />{h.reason && <Typography variant="caption"> {h.reason}</Typography>}</TableCell>
+                  <TableCell><StatusChip tone={statusTone(h.status)} label={nice(h.status)} />{h.reason && <Typography variant="caption"> {h.reason}</Typography>}</TableCell>
                   <TableCell><Typography variant="caption">{h.owner}</Typography></TableCell>
-                  <TableCell align="right">{p.update_handoff?.allowed && !["complete", "closed"].includes(h.status) && (
+                  <TableCell align="right">{!["complete", "closed"].includes(h.status) && (
                     <ActionDialog button="Update" title={`Handoff: ${h.task}`} submitLabel="Update" variant="text"
-                      fields={[{ name: "status", label: "Status", options: ["in progress", "complete", "closed"] }, { name: "reason", label: "Reason (required if closed)" }]}
+                      perm={p.update_handoff}
+                      fields={[{ name: "status", label: "Status", options: ["in progress", "complete", "closed"].map((o) => ({ value: o, label: label(o) })) },
+                      { name: "reason", label: "Reason (required if closed)" }]}
                       onSubmit={(v) => act.mutateAsync({ action: "update_handoff", body: { ...v, kind: "handoff", idx: i } })} />)}</TableCell></TableRow>))}</TableBody></Table>)}
         </Section>
       </Grid>
       <Grid size={{ xs: 12, md: 5 }}>
-        <Section title="Conditions of approval" sub="Satisfied with evidence before dependent steps (BR-P08)">
+        <Section title="Conditions of approval" sub="Each needs evidence before the steps that depend on it">
           {(st.conditions_status ?? []).length === 0 ? <Empty>None.</Empty> : (
-            <Stack spacing={1}>{st.conditions_status.map((c: any, i: number) => (
+            <Stack spacing={1}>{st.conditions_status.map((c: Any, i: number) => (
               <Stack key={i} direction="row" spacing={1} alignItems="center" justifyContent="space-between">
-                <Typography variant="body2">{c.condition}{c.evidence && <Typography component="span" variant="caption"> — evidence {c.evidence}</Typography>}</Typography>
-                {c.status === "satisfied" ? <Chip size="small" color="success" label="satisfied" />
-                  : p.update_handoff?.allowed ? (
+                <Typography variant="body2">{c.condition}{c.evidence && <Typography component="span" variant="caption"> · evidence {c.evidence}</Typography>}</Typography>
+                {c.status === "satisfied" ? <StatusChip tone="success" label="Satisfied" />
+                  : (
                     <ActionDialog button="Mark satisfied" title={`Condition: ${c.condition}`} submitLabel="Mark satisfied" variant="outlined"
+                      perm={p.update_handoff}
                       fields={[{ name: "evidence", label: "Evidence", required: true }]}
-                      onSubmit={(v) => act.mutateAsync({ action: "update_handoff", body: { ...v, kind: "condition", idx: i } })} />)
-                    : <Chip size="small" label="open" />}
+                      onSubmit={(v) => act.mutateAsync({ action: "update_handoff", body: { ...v, kind: "condition", idx: i } })} />)}
               </Stack>))}</Stack>)}
-          {st.next_review && <Alert severity="info" sx={{ mt: 2 }}>Next review due <b>{st.next_review.due}</b> ({st.next_review.cadence_months}-month cadence)</Alert>}
+          {st.next_review && <Alert severity="info" sx={{ mt: 2 }}>Next review due <b>{st.next_review.due}</b> (every {st.next_review.cadence_months} months)</Alert>}
         </Section>
       </Grid>
     </Grid>
   );
 }
+
 
 // ---------------------------------------------------------------- Audit
 export { default as AuditTab } from "./AuditTab";

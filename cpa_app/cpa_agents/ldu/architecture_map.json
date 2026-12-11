@@ -797,6 +797,16 @@
    "path": "/api/cases/{sid}/audit"
   },
   {
+   "handler": "document",
+   "method": "GET",
+   "path": "/api/cases/{sid}/documents/{doc_id}"
+  },
+  {
+   "handler": "pack",
+   "method": "GET",
+   "path": "/api/cases/{sid}/packs/{version}"
+  },
+  {
    "handler": "run",
    "method": "POST",
    "path": "/api/cases/{sid}/run/{workflow}"

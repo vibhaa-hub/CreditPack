@@ -6,7 +6,7 @@ export type CaseSummary = {
   sid: string; case_id: string | null; dealer: string; owner: string; stage: string;
   gate: string | null; run: string; waiting: Waiting[]; created: string | null; types: string[];
 };
-export type QueueItem = Waiting & { sid: string; case_id: string | null; dealer: string; stage: string };
+export type QueueItem = Waiting & { sid: string; case_id: string | null; dealer: string; stage: string; created: string | null };
 export type Gap = { rule: string; result: string; reason: string; action: string; item?: string };
 export type EvidenceItem = {
   source: string; title: string; url?: string | null; citation?: string | null; date?: string | null;
@@ -82,13 +82,17 @@ export const api = {
   case: (sid: string) => call<CaseDetail>(`/api/cases/${sid}`),
   audit: (sid: string) => call<{ events: AuditEvent[]; chain: { ok: boolean; events: number; broken_at: number | null } }>(`/api/cases/${sid}/audit`),
   createCase: (form: FormData) => call<{ sid: string }>("/api/cases", { method: "POST", body: form }),
-  upload: (sid: string, form: FormData) => call<{ message: string }>(`/api/cases/${sid}/upload`, { method: "POST", body: form }),
+  upload: (sid: string, form: FormData) => call<{ message: string; documents: { doc_id: string; filename: string; uploaded_at: string }[] }>(`/api/cases/${sid}/upload`, { method: "POST", body: form }),
   run: (sid: string, workflow: string) => call<{ message: string }>(`/api/cases/${sid}/run/${workflow}`, { method: "POST" }),
   samples: () => call<{ samples: Sample[] }>("/api/samples"),
   openSample: (name: string) => call<{ sid: string }>(`/api/samples/${name}/open`, { method: "POST" }),
   act: (sid: string, action: string, body: Record<string, unknown>) =>
     call<{ message: string }>(`/api/cases/${sid}/act/${action}`, json("POST", body)),
 };
+
+/** Opens in a new tab: PDFs, images and text show in the browser, other types download. */
+export const docUrl = (sid: string, docId: string) => `/api/cases/${sid}/documents/${encodeURIComponent(docId)}`;
+export const packUrl = (sid: string, version: number) => `/api/cases/${sid}/packs/${version}`;
 
 export const fmtMoney = (v: unknown): string =>
   typeof v === "number" ? v.toLocaleString("en-GB", { maximumFractionDigits: 0 }) : v == null ? "" : String(v);

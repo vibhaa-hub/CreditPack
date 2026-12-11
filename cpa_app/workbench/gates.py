@@ -481,14 +481,19 @@ class Gates:
                 return False, "the amended text states or implies a credit decision (BR-D12)"
             secs[name] = {**sec, "text": text, "label": "human", "author": who, "reviewed": True, "reviewed_by": who}
         elif decision == "reject":
+            reason = (f.get("reason") or "").strip()
+            if not reason:
+                return False, "give a reason for rejecting the section, so it can be redrafted"
             secs.pop(name)
         else:
             return False, "choose accept, amend or reject"
         delta = {"sections": secs}
         if decision == "reject":
             delta["rejected_sections"] = (st.get("rejected_sections") or []) + [{"section": name, "by": who,
-                                                                                 "text": sec.get("text")}]
-        await self._decide(sid, user, role, delta, f"section {name}: {decision}")
+                                                                                 "text": sec.get("text"),
+                                                                                 "reason": reason}]
+        await self._decide(sid, user, role, delta,
+                           f"section {name}: {decision}" + (f" ({reason})" if decision == "reject" else ""))
         return True, {"accept": "section accepted", "amend": "section amended and accepted",
                       "reject": "section rejected - redraft needed"}[decision]
 

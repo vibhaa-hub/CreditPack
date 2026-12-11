@@ -10,6 +10,7 @@ import KeyboardArrowRightIcon from "@mui/icons-material/KeyboardArrowRight";
 import SearchIcon from "@mui/icons-material/Search";
 import { api, fmtMoney, label, type AuditEvent, type CaseDetail, type Party } from "../api";
 import { Empty, Section } from "./bits";
+import { actionName, agentName, GATE, nice, plain, ruleName, toolName } from "../words";
 
 type Props = { d: CaseDetail };
 type ActorFilter = "all" | "human" | "agent" | "system" | "issues";
@@ -113,7 +114,7 @@ function summarizeToolEvent(e: AuditEvent, parties: Map<string, Party>): EventSu
     }
 
     case "get_requirement_checklist": {
-      if (isCall) return { primary: "Building DT-1 requirement checklist for case types", searchText: "requirement checklist DT-1" };
+      if (isCall) return { primary: "Working out what this type of case needs", searchText: "requirement checklist" };
       const cl = (det.checklist ?? {}) as Rec;
       const req = Object.entries(cl).filter(([, v]) => v === "R").map(([k]) => label(k));
       const cond = Object.entries(cl).filter(([, v]) => v === "C").map(([k]) => label(k));
@@ -260,15 +261,15 @@ function summarizeToolEvent(e: AuditEvent, parties: Map<string, Party>): EventSu
     }
 
     case "run_completeness_gate": {
-      if (isCall) return { primary: "Evaluating DT-2 completeness gate (R1–R8)", searchText: "completeness gate DT-2" };
+      if (isCall) return { primary: "Checking whether the pack is ready to submit", searchText: "readiness check completeness gate" };
       const gate = str(det.gate);
       const rule = str(det.deciding_rule);
       const comp = str(det.completeness);
       const gaps = Array.isArray(det.gaps) ? det.gaps.length : 0;
       const adv = Array.isArray(det.advisories) ? det.advisories.length : 0;
-      const primary = `Completeness ${comp || "—"} · Rule ${rule || "—"}`;
+      const primary = `Pack ${comp || "—"} complete${rule && gate === "BLOCK" ? ` · first blocker: ${ruleName(rule)}` : ""}`;
       const secondary = `${gaps} blocking gap${gaps === 1 ? "" : "s"}, ${adv} advisor${adv === 1 ? "y" : "ies"}`;
-      const tags: Tag[] = gate ? [{ text: `Gate ${gate}`, color: resultColor(gate) }] : [];
+      const tags: Tag[] = gate ? [{ text: GATE[gate] ?? gate, color: resultColor(gate) }] : [];
       return { primary, secondary, tags, searchText: `${gate} ${primary} ${secondary}` };
     }
 
@@ -433,12 +434,12 @@ function summarizeEvent(e: AuditEvent, parties: Map<string, Party>): EventSummar
 
   if (e.action === "agent_complete") {
     const snap = det.snapshot_id != null ? `Snapshot #${det.snapshot_id}` : "";
-    const primary = `${label(e.actor.replace(/_agent$/, ""))} finished`;
+    const primary = `${agentName(e.actor)} finished`;
     return { primary, secondary: snap || undefined, searchText: `${primary} ${snap}` };
   }
 
   if (e.action === "human_decision") {
-    const lbl = str(det.label) || "Human decision recorded";
+    const lbl = plain(str(det.label)) || "Human decision recorded";
     const extra: string[] = [];
     if (args.credit_outcome) extra.push(`Outcome: ${args.credit_outcome}`);
     if (args.cra?.outcome) extra.push(`CRA: ${args.cra.outcome}`);
@@ -476,7 +477,7 @@ function summarizeEvent(e: AuditEvent, parties: Map<string, Party>): EventSummar
     const gate = str(det.gate_status);
     const pending = Array.isArray(det.pending_human) ? det.pending_human : [];
     const primary = pending.length ? `Waiting on: ${pending.join(", ")}` : "Paused for human review / actions";
-    const tags: Tag[] = gate ? [{ text: `Gate ${gate}`, color: resultColor(gate) }] : [];
+    const tags: Tag[] = gate ? [{ text: GATE[gate] ?? gate, color: resultColor(gate) }] : [];
     return { primary, tags, searchText: `${primary} ${gate}` };
   }
 
@@ -495,7 +496,7 @@ function summarizeEvent(e: AuditEvent, parties: Map<string, Party>): EventSummar
   }
 
   if (e.action === "access_denied" || e.action === "process_failure") {
-    const primary = str(det.reason) || "Action refused";
+    const primary = plain(str(det.reason)) || "Action refused";
     const secondary = det.action ? `Attempted: ${label(str(det.action))}` : undefined;
     return { primary, secondary, tags: [{ text: label(e.action), color: "error" }], searchText: `${primary} ${secondary ?? ""}` };
   }
@@ -569,7 +570,7 @@ export default function AuditTab({ d }: Props) {
       if (actorFilter === "issues" && !issue) return false;
       if (actorFilter !== "all" && actorFilter !== "issues" && e.actor_type !== actorFilter) return false;
       if (!needle) return true;
-      const hay = `${e.seq} ${e.actor_type} ${e.actor} ${e.action} ${e.tool ?? ""} ${e.result_status ?? ""} ${summary.searchText} ${JSON.stringify(e.args ?? {})} ${JSON.stringify(e.detail ?? {})}`.toLowerCase();
+      const hay = `${e.seq} ${e.actor_type} ${e.actor} ${agentName(e.actor)} ${e.action} ${actionName(e.action)} ${e.tool ?? ""} ${e.tool ? toolName(e.tool) : ""} ${e.result_status ?? ""} ${summary.searchText} ${JSON.stringify(e.args ?? {})} ${JSON.stringify(e.detail ?? {})}`.toLowerCase();
       return hay.includes(needle);
     });
   }, [enriched, filter, actorFilter]);
@@ -696,7 +697,7 @@ export default function AuditTab({ d }: Props) {
                             sx={{ height: 20, fontSize: 11 }}
                           />
                           <Typography variant="body2" sx={{ wordBreak: "break-word", lineHeight: 1.3 }}>
-                            {e.actor}
+                            {e.actor_type === "agent" ? agentName(e.actor) : e.actor}
                           </Typography>
                         </Stack>
                       </TableCell>
@@ -708,17 +709,17 @@ export default function AuditTab({ d }: Props) {
                               size="small"
                               color={whatColor}
                               variant={e.action === "tool_called" ? "outlined" : "filled"}
-                              label={e.result_status ? `${e.action} · ${e.result_status}` : e.action}
-                              sx={{ height: 22, fontSize: 11.5, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}
+                              label={e.result_status ? `${actionName(e.action)} · ${nice(e.result_status)}` : actionName(e.action)}
+                              sx={{ height: 22, fontSize: 11.5 }}
                             />
                           </Stack>
                           {e.tool && (
                             <Typography
                               variant="caption"
                               color="text.secondary"
-                              sx={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", wordBreak: "break-word" }}
+                              sx={{ wordBreak: "break-word" }}
                             >
-                              {e.tool}
+                              {toolName(e.tool)}
                             </Typography>
                           )}
                         </Stack>

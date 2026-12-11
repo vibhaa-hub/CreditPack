@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from itsdangerous import BadSignature, SignatureExpired, TimestampSigner
 from starlette.datastructures import UploadFile   # what request.form() returns (FastAPI subclasses it)
@@ -20,6 +20,7 @@ from cpa_agents.rules.parties import party_list
 from cpa_agents.rules.gate import evaluate
 from cpa_agents.rules.policy import load_policy
 from cpa_agents.files import LocalFileStore, get_file_store, safe_name
+from cpa_agents.files import read as read_file
 from cpa_agents.ldu.pgqueue import Subscription
 from cpa_agents.store import get_store
 from cpa_agents.store.core import CASE_CHANNEL
@@ -38,6 +39,9 @@ UPLOADS = Path(os.getenv("CPA_UPLOAD_DIR") or HERE.parent / "cpa_agents" / ".adk
 ALLOWED = {".pdf", ".docx", ".xlsx", ".csv", ".txt", ".eml", ".xhtml", ".html", ".htm",   # .xhtml/.html: iXBRL
            ".png", ".jpg", ".jpeg", ".tif", ".tiff"}                                         # scans: OCR
 MAX_BYTES = 20 * 1024 * 1024
+# document types a browser shows in the page; others download (HTML and email are never rendered here)
+INLINE_TYPES = {".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+                ".txt": "text/plain; charset=utf-8", ".csv": "text/plain; charset=utf-8"}
 COOKIE, MAX_AGE = "cpa_wb", 8 * 3600
 WORKFLOW_ACTION = {"preparation": "run_preparation", "submission": "run_submission", "post_approval": "run_post_approval"}
 
@@ -171,7 +175,8 @@ def create_app(workflows: dict | None = None, sessions=None, secret: str | None 
         for c in await all_cases():
             for w in c["waiting"]:
                 if w["role"] in u["roles"] or (w["role"] == "account_manager" and "wholesale_manager" in u["roles"]):
-                    mine.append({"sid": c["sid"], "case_id": c["case_id"], "dealer": c["dealer"], "stage": c["stage"], **w})
+                    mine.append({"sid": c["sid"], "case_id": c["case_id"], "dealer": c["dealer"], "stage": c["stage"],
+                                 "created": c["created"], **w})
         return {"items": mine}
 
     def save_upload(sid, filename, ctype, data: bytes, who: str) -> dict:
@@ -288,7 +293,52 @@ def create_app(workflows: dict | None = None, sessions=None, secret: str | None 
         new = [save_upload(sid, n, t, b, who) for n, t, b in files]
         await record_human_decision(sessions, APP, USER, sid, who, {"documents": (st.get("documents") or []) + new},
                                     f"uploaded {len(new)} document(s)")
-        return {"ok": True, "message": f"Uploaded {len(new)} document(s)"}
+        return {"ok": True, "message": f"Uploaded {len(new)} document(s)",
+                "documents": [{k: r[k] for k in ("doc_id", "filename", "uploaded_at")} for r in new]}
+
+    @app.get("/api/cases/{sid}/documents/{doc_id}")
+    async def document(sid: str, doc_id: str, request: Request):
+        """A case document's bytes, for reviewers checking evidence. Browser-renderable types (PDF,
+        images, text) open in the page; anything else downloads. Every response is sandboxed, so an
+        uploaded HTML file cannot run script on the workbench's origin."""
+        u = user_of(request)
+        if not u:
+            return err(401, "not signed in", "sign in")
+        st = await gates.state(sid)
+        d = can(u, "view_case", st)
+        if not d:
+            return denied(sid, u, "view_case", d)
+        rec = next((x for x in st.get("documents") or [] if x.get("doc_id") == doc_id), None)
+        if rec is None:
+            return err(404, "No such document on this case.")
+        try:
+            data = await asyncio.to_thread(read_file, rec.get("uri") or rec["path"])
+        except (OSError, KeyError, ValueError):
+            return err(404, "The stored file could not be read.", "upload the document again")
+        name = rec.get("filename") or doc_id
+        ext = Path(name).suffix.lower()
+        ctype = INLINE_TYPES.get(ext)
+        disposition = "inline" if ctype else "attachment"
+        return Response(data, media_type=ctype or "application/octet-stream", headers={
+            "Content-Disposition": f'{disposition}; filename="{safe_name(name)}"',
+            "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox", "Cache-Control": "private"})
+
+    @app.get("/api/cases/{sid}/packs/{version}")
+    async def pack(sid: str, version: int, request: Request):
+        """One stored pack version exactly as written (immutable, REQ-064), with its fingerprint."""
+        u = user_of(request)
+        if not u:
+            return err(401, "not signed in", "sign in")
+        st = await gates.state(sid)
+        d = can(u, "view_case", st)
+        if not d:
+            return denied(sid, u, "view_case", d)
+        case_id = st.get("case_id")
+        p = next((x for x in (get_store().pack_versions(case_id) if case_id else []) if x["version"] == version), None)
+        if p is None:
+            return err(404, "No such pack version.")
+        body = {k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in p.items()}
+        return JSONResponse(body, headers={"Content-Disposition": f'inline; filename="{case_id}-pack-v{version}.json"'})
 
     @app.post("/api/cases/{sid}/run/{workflow}")
     async def run(sid: str, workflow: str, request: Request):

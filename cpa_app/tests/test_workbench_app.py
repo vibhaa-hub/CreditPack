@@ -513,3 +513,54 @@ def test_onboarding_analyst_three_mode_discrepancy_resolution_and_auto_screening
     d_final = detail(ob, sid)
     reg_parties = {line["party_id"] for line in d_final["gate"]["check_register"]}
     assert "P-1" in reg_parties and "P-2" in reg_parties and "P-3" not in reg_parties
+
+
+# ---------- opening documents and pack versions ----------
+def test_case_document_opens_and_untrusted_types_download(app):
+    c = login(app, "jsmith")
+    sid = open_case(c, files=[("files", ("accounts.txt", b"FY2025 turnover 15,000,000", "text/plain"))], run=False)
+    up = c.post(f"/api/cases/{sid}/upload", files=[("files", ("page.html", b"<script>alert(1)</script>", "text/html"))]).json()
+    assert [d["filename"] for d in up["documents"]] == ["page.html"]
+    docs = {d["filename"]: d["doc_id"] for d in detail(c, sid)["state"]["documents"]}
+    r = login(app, "aud").get(f"/api/cases/{sid}/documents/{docs['accounts.txt']}")   # any role may read evidence
+    assert r.status_code == 200 and r.content == b"FY2025 turnover 15,000,000"
+    assert r.headers["content-disposition"].startswith("inline") and r.headers["content-security-policy"] == "sandbox"
+    h = c.get(f"/api/cases/{sid}/documents/{docs['page.html']}")
+    assert h.headers["content-disposition"].startswith("attachment")
+    assert h.headers["content-type"] == "application/octet-stream" and h.headers["x-content-type-options"] == "nosniff"
+    assert c.get(f"/api/cases/{sid}/documents/doc-nope").status_code == 404
+    assert TestClient(app).get(f"/api/cases/{sid}/documents/{docs['accounts.txt']}").status_code == 401
+
+
+def test_pack_version_opens_as_stored(app):
+    am = login(app, "jsmith")
+    sid = open_case(am)
+    wait_run(am, sid)
+    assert am.get(f"/api/cases/{sid}/packs/1").status_code == 404          # nothing submitted yet
+    case_id = get_store().case_for_session(sid)
+    get_store().create_pack_version(case_id, {"sections": {"a": "b"}}, "Jane Smith", "test")
+    p = am.get(f"/api/cases/{sid}/packs/1").json()
+    assert p["version"] == 1 and p["content"] == {"sections": {"a": "b"}} and len(p["sha256"]) == 64
+
+
+def test_rejecting_a_section_needs_a_reason(app):
+    am = login(app, "jsmith")
+    sid = open_case(am)
+    wait_run(am, sid)
+    p = detail(am, sid)["prereq"]["sec:business_background"]
+    r = act(am, sid, "review_section", section="business_background", decision="reject", _prereq=p)
+    assert r.status_code == 400 and "reason" in r.json()["error"]
+    r = act(am, sid, "review_section", section="business_background", decision="reject", reason="figures out of date",
+            _prereq=p)
+    assert r.json()["ok"], r.text
+    st = detail(am, sid)["state"]
+    assert "business_background" not in st["sections"]
+    assert st["rejected_sections"][-1]["reason"] == "figures out of date"
+
+
+def test_queue_items_carry_the_case_opening_date(app):
+    am = login(app, "jsmith")
+    sid = open_case(am)
+    wait_run(am, sid)
+    items = am.get("/api/queue").json()["items"]
+    assert items and all(i["created"] for i in items if i["sid"] == sid)
