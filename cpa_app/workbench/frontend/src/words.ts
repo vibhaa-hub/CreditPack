@@ -105,6 +105,12 @@ const TOOLS: Record<string, string> = {
   credit_reference_lookup: "Credit reference lookup", run_completeness_gate: "Readiness check",
   get_requirement_checklist: "Requirement checklist", transmit_pack: "Send pack to Credit",
   import_ixbrl_accounts: "Import filed accounts", record_cra: "Record risk assessment",
+  record_verification: "Record identity verification", document_outline: "Inspect document",
+  read_document: "Read document", read_pages: "Read document pages", read_table: "Read document table",
+  find_in_document: "Search document", verify_total: "Check table total",
+  assess_staleness: "Check information age", lookup_held_data: "Check held records",
+  list_info_gaps: "Check information gaps", initiate_handoffs: "Start post-approval handoffs",
+  check_case_closure: "Check case closure", next_review_date: "Calculate next review date",
 };
 export const toolName = (t: string) => TOOLS[t] ?? label(t);
 

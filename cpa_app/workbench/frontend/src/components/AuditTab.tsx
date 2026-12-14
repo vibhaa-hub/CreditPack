@@ -33,9 +33,8 @@ function str(v: unknown): string {
   return "";
 }
 
-function trunc(s: string, max = 140): string {
-  const clean = s.replace(/\s+/g, " ").trim();
-  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
+function trunc(s: string): string {
+  return s.replace(/\s+/g, " ").trim();
 }
 
 function money(v: unknown, currency = "£"): string {
@@ -50,32 +49,121 @@ function partyName(partyId: unknown, parties: Map<string, Party>, fallbackName?:
   const id = str(partyId);
   const found = id ? parties.get(id) : undefined;
   const name = str(fallbackName) || found?.name;
-  if (name && id) return `${name} (${id})`;
   return name || id || "";
+}
+
+function docName(docId: unknown, docs: Map<string, string>, fallbackFilename?: unknown): string {
+  const fn = str(fallbackFilename);
+  if (fn) return fn;
+  const id = str(docId);
+  if (!id) return "document";
+  return docs.get(id) || (id.startsWith("doc-") ? "uploaded document" : id);
+}
+
+const FILE_KINDS: Record<string, string> = {
+  docx: "Word document",
+  doc: "Word document",
+  pdf: "PDF",
+  xlsx: "Excel workbook",
+  xls: "Excel workbook",
+  csv: "CSV spreadsheet",
+  txt: "Text file",
+  eml: "Email",
+  html: "iXBRL / HTML",
+  htm: "iXBRL / HTML",
+  xhtml: "iXBRL / HTML",
+  png: "Image",
+  jpg: "Image",
+  jpeg: "Image",
+  tif: "Image",
+  tiff: "Image",
+};
+
+function fileKindLabel(kind: unknown): string {
+  const k = str(kind).toLowerCase();
+  return FILE_KINDS[k] || (k ? k.toUpperCase() : "");
+}
+
+function tableLabel(tableId: unknown): string {
+  const t = str(tableId).trim();
+  if (!t) return "table";
+  const m = t.match(/^T(\d+)$/i);
+  return m ? `table ${m[1]}` : `table ${t}`;
+}
+
+function cleanErrorMessage(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  const decMatch = trimmed.match(/^decision language not allowed in pack(?:\s*\([^)]*\))?:\s*(.+)$/i);
+  if (decMatch) {
+    const parts = decMatch[1]
+      .split(";")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const unique: string[] = [];
+    for (const p of parts) {
+      const lower = p.toLowerCase();
+      if (!unique.some((u) => u.toLowerCase().includes(lower) || lower.includes(u.toLowerCase()))) {
+        unique.push(p);
+      } else {
+        // Keep the shorter, more specific quoted phrase if a longer list already contained it
+        const idx = unique.findIndex((u) => u.toLowerCase().includes(lower) && u.length > p.length);
+        if (idx >= 0) unique[idx] = p;
+      }
+    }
+    const flagged = unique.map((u) => `"${u}"`).join(", ");
+    return flagged
+      ? `Pack narrative cannot include credit decision language (flagged: ${flagged})`
+      : "Pack narrative cannot include credit decision language";
+  }
+  const cleaned = plain(trimmed);
+  return cleaned ? cleaned[0].toUpperCase() + cleaned.slice(1) : trimmed;
 }
 
 function resultColor(status: string | null | undefined): Tag["color"] {
   const s = (status || "").toLowerCase();
-  if (["ok", "clear", "pass", "active", "matched", "complete"].includes(s)) return "success";
-  if (["error", "blocked", "block", "true_match", "true match", "idv_failed", "not_found", "failed", "halted"].includes(s)) return "error";
-  if (["potential_match", "pending_human", "advisory", "unavailable", "blocked_unresolved_name", "hold", "warning", "stale"].includes(s)) return "warning";
+  if (["ok", "clear", "pass", "active", "matched", "complete", "verified", "current", "fresh"].includes(s)) return "success";
+  if (["error", "blocked", "block", "true_match", "true match", "idv_failed", "not_found", "failed", "halted", "unverified", "not_verified"].includes(s)) return "error";
+  if (["potential_match", "pending_human", "advisory", "unavailable", "blocked_unresolved_name", "hold", "warning", "stale", "out_of_date"].includes(s)) return "warning";
   return "default";
 }
 
-function compactKv(obj: Rec | null | undefined, omit: string[] = []): string {
+const NOISE_KEYS = new Set([
+  "status", "note", "doc_id", "party_id", "truncated", "total_chars",
+  "method", "sha256", "run_id", "snapshot_id", "offset", "next_offset",
+  "next_row", "next_page",
+]);
+
+function compactKv(
+  obj: Rec | null | undefined,
+  omit: string[] = [],
+  parties?: Map<string, Party>,
+  docs?: Map<string, string>,
+): string {
   if (!obj || typeof obj !== "object") return "";
-  const skip = new Set(["status", "note", ...omit]);
+  const skip = new Set([...NOISE_KEYS, ...omit]);
   const parts: string[] = [];
+
+  if (obj.party_id && !omit.includes("party_id") && parties) {
+    const p = partyName(obj.party_id, parties, obj.party_name ?? obj.party);
+    if (p) parts.push(p);
+  }
+  if ((obj.doc_id || obj.filename) && !omit.includes("doc_id") && !omit.includes("filename") && docs) {
+    const dName = docName(obj.doc_id, docs, obj.filename);
+    if (dName && dName !== "document") parts.push(dName);
+    skip.add("filename");
+  }
+
   for (const [k, v] of Object.entries(obj)) {
     if (skip.has(k) || v == null || v === "") continue;
-    if (typeof v === "string") parts.push(`${label(k)}: ${trunc(v, 60)}`);
-    else if (typeof v === "number" || typeof v === "boolean") parts.push(`${label(k)}: ${v}`);
+    if (typeof v === "string") parts.push(`${nice(k)}: ${trunc(plain(v))}`);
+    else if (typeof v === "number" || typeof v === "boolean") parts.push(`${nice(k)}: ${v}`);
     else if (Array.isArray(v)) {
       if (v.length === 0) continue;
       if (v.every((x) => typeof x === "string" || typeof x === "number")) {
-        parts.push(`${label(k)}: ${trunc(v.join(", "), 60)}`);
+        parts.push(`${nice(k)}: ${trunc(v.map((x) => plain(String(x))).join(", "))}`);
       } else {
-        parts.push(`${label(k)}: ${v.length} item${v.length === 1 ? "" : "s"}`);
+        parts.push(`${nice(k)}: ${v.length} item${v.length === 1 ? "" : "s"}`);
       }
     }
     if (parts.length >= 4) break;
@@ -83,7 +171,7 @@ function compactKv(obj: Rec | null | undefined, omit: string[] = []): string {
   return parts.join(" · ");
 }
 
-function summarizeToolEvent(e: AuditEvent, parties: Map<string, Party>): EventSummary {
+function summarizeToolEvent(e: AuditEvent, parties: Map<string, Party>, docs: Map<string, string>): EventSummary {
   const tool = e.tool || "";
   const args = (e.args ?? {}) as Rec;
   const det = (e.detail ?? {}) as Rec;
@@ -92,11 +180,12 @@ function summarizeToolEvent(e: AuditEvent, parties: Map<string, Party>): EventSu
 
   // Error result shortcut
   if (!isCall && (e.result_status === "error" || e.result_status === "blocked")) {
-    const msg = str(det.message) || str(det.reason) || str(det.error) || compactKv(det);
+    const rawMsg = str(det.message) || str(det.reason) || str(det.error) || compactKv(det, [], parties, docs);
+    const msg = cleanErrorMessage(rawMsg);
     return {
-      primary: msg ? trunc(msg, 180) : "Action returned an error",
+      primary: msg ? trunc(msg) : "Action could not be completed",
       tags: e.result_status === "blocked" ? [{ text: "Blocked", color: "error" }] : undefined,
-      searchText: msg,
+      searchText: `${msg} ${rawMsg}`,
     };
   }
 
@@ -135,16 +224,29 @@ function summarizeToolEvent(e: AuditEvent, parties: Map<string, Party>): EventSu
 
     case "record_party": {
       const name = str(src.name) || partyName(det.party_id, parties);
-      const pid = str(det.party_id);
       const roles = Array.isArray(src.roles) ? src.roles.join(", ") : str(src.role);
       const pct = src.pct != null ? `${src.pct}%` : "";
-      const primary = `${name}${pid && !name.includes(pid) ? ` (${pid})` : ""}`;
-      const secondary = [roles && label(roles), pct, src.dob && `DOB ${src.dob}`, src.nationality, src.source && `from ${src.source}`]
+      const primary = name || "Party recorded";
+      const secondary = [roles && nice(roles), pct, src.dob && `DOB ${src.dob}`, src.nationality, src.source && `from ${src.source}`]
         .filter(Boolean).join(" · ");
       const tags: Tag[] = [];
       if (det.possible_duplicate) tags.push({ text: "Possible duplicate", color: "warning" });
       if (det.merged) tags.push({ text: "Merged", color: "info", variant: "outlined" });
       return { primary, secondary, tags, searchText: `${primary} ${secondary}` };
+    }
+
+    case "record_verification": {
+      const p = partyName(src.party_id ?? args.party_id, parties);
+      const rawOutcome = str(src.outcome ?? args.outcome);
+      const evRef = str(src.evidence_ref ?? args.evidence_ref);
+      const m = rawOutcome.match(/^(verified|unverified|not verified|failed|pending)\s*(?:[-–—:]\s*)?(.*)$/i);
+      const tagWord = m ? nice(m[1].toLowerCase().replace(/\s+/g, "_")) : "";
+      const rest = m ? m[2].trim() : rawOutcome;
+      const primary = [p, rest ? trunc(plain(rest)) : (isCall ? "Recording verification" : "Verification recorded")]
+        .filter(Boolean).join(" — ");
+      const secondary = evRef ? `Source: ${trunc(plain(evRef))}` : undefined;
+      const tags: Tag[] = tagWord ? [{ text: tagWord, color: resultColor(tagWord) }] : [];
+      return { primary, secondary, tags, searchText: `${primary} ${tagWord} ${secondary ?? ""}` };
     }
 
     case "companies_house_lookup": {
@@ -199,21 +301,21 @@ function summarizeToolEvent(e: AuditEvent, parties: Map<string, Party>): EventSu
         det.list_version && `List ${det.list_version}`,
         det.provider && str(det.provider),
         hits > 0 && `${hits} evidence item${hits === 1 ? "" : "s"}`,
-        det.reason && trunc(str(det.reason), 90),
+        det.reason && trunc(plain(str(det.reason))),
       ].filter(Boolean).join(" · ");
-      const tags: Tag[] = res ? [{ text: label(res), color: resultColor(res) }] : [];
+      const tags: Tag[] = res ? [{ text: nice(res), color: resultColor(res) }] : [];
       return { primary, secondary, tags, searchText: `${primary} ${res} ${secondary}` };
     }
 
     case "record_check_result": {
       const p = partyName(src.party_id ?? args.party_id, parties, src.party_name ?? src.party);
-      const chk = str(src.check ?? args.check).toUpperCase();
+      const chk = nice(src.check ?? args.check);
       const res = str(src.result ?? args.result);
       const toolUsed = str(src.tool_used ?? args.tool_used);
       const primary = `${p || "Party"} · ${chk || "Check"}`;
-      const secondary = [toolUsed && `via ${toolUsed}`, det.message && trunc(str(det.message), 90), src.evidence_ref && trunc(str(src.evidence_ref), 80)]
+      const secondary = [toolUsed && `via ${toolUsed}`, det.message && trunc(plain(str(det.message))), src.evidence_ref && `Source: ${trunc(plain(str(src.evidence_ref)))}`]
         .filter(Boolean).join(" · ");
-      const tags: Tag[] = res ? [{ text: label(res), color: resultColor(res) }] : [];
+      const tags: Tag[] = res ? [{ text: nice(res), color: resultColor(res) }] : [];
       return { primary, secondary, tags, searchText: `${primary} ${chk} ${res} ${secondary}` };
     }
 
@@ -245,7 +347,7 @@ function summarizeToolEvent(e: AuditEvent, parties: Map<string, Party>): EventSu
       const primary = isCall
         ? `${label(fac || "facility")} facility — ${money(amt)}${cur != null ? ` (current limit ${money(cur)})` : ""}`
         : `Lending request recorded${det.note ? ` · ${det.note}` : ""}`;
-      const secondary = purpose ? trunc(purpose, 110) : undefined;
+      const secondary = purpose ? trunc(purpose) : undefined;
       const tags: Tag[] = fac ? [{ text: label(fac), color: "info", variant: "outlined" }] : [];
       return { primary, secondary, tags, searchText: `${primary} ${secondary ?? ""}` };
     }
@@ -283,7 +385,7 @@ function summarizeToolEvent(e: AuditEvent, parties: Map<string, Party>): EventSu
     case "record_info_item": {
       const cls = str(args.info_class || det.info_class);
       const val = str(args.value || det.value);
-      const primary = cls ? `${label(cls)}: ${trunc(val, 100)}` : trunc(val || "Information item recorded", 100);
+      const primary = cls ? `${nice(cls)}: ${trunc(val)}` : trunc(val || "Information item recorded");
       const secondary = [args.source && `Source: ${args.source}`, args.provider, args.confidence && `confidence: ${args.confidence}`]
         .filter(Boolean).join(" · ");
       return { primary, secondary, searchText: `${primary} ${secondary}` };
@@ -295,11 +397,12 @@ function summarizeToolEvent(e: AuditEvent, parties: Map<string, Party>): EventSu
       const period = str(src.period_end || args.period_end);
       const basis = str(src.basis || args.basis || (src.audited === true ? "audited" : src.audited === false ? "unaudited" : ""));
       const ccy = str(src.currency || args.currency);
+      const doc = docName(args.doc_id || det.doc_id, docs, det.filename || args.filename);
       const primary = tool === "import_ixbrl_accounts"
-        ? (isCall ? `Importing iXBRL accounts from ${args.doc_id ?? "document"}` : `Imported iXBRL accounts${period ? ` (period ${period})` : ""}`)
-        : `${period ? `Period ${period}` : "Financial statement"}${basis ? ` · ${label(basis)}` : ""}${ccy ? ` (${ccy})` : ""}`;
-      const secondary = src.source ? `Source: ${src.source}` : compactKv(src, ["period_end", "basis", "currency"]);
-      return { primary, secondary, searchText: `${primary} ${secondary}` };
+        ? (isCall ? `Importing filed accounts from ${doc}` : `Imported filed accounts${period ? ` (period ending ${period})` : ""}`)
+        : `${period ? `Period ending ${period}` : "Financial statement"}${basis ? ` · ${nice(basis)}` : ""}${ccy ? ` (${ccy})` : ""}`;
+      const secondary = src.source ? `Source: ${src.source}` : (doc !== "document" ? `From ${doc}` : undefined);
+      return { primary, secondary, searchText: `${primary} ${secondary ?? ""}` };
     }
 
     case "record_facility": {
@@ -313,7 +416,7 @@ function summarizeToolEvent(e: AuditEvent, parties: Map<string, Party>): EventSu
 
     case "record_security": {
       const desc = str(args.description || det.description);
-      const primary = desc ? `${trunc(desc, 90)} — ${money(args.value)}` : "Security valuation recorded";
+      const primary = desc ? `${trunc(desc)} — ${money(args.value)}` : "Security valuation recorded";
       const secondary = [args.valuation_basis, args.valuation_date].filter(Boolean).join(" · ");
       return { primary, secondary, searchText: `${primary} ${secondary}` };
     }
@@ -358,24 +461,28 @@ function summarizeToolEvent(e: AuditEvent, parties: Map<string, Party>): EventSu
       const sec = str(args.section || det.section);
       const refs = Array.isArray(args.evidence_refs) ? args.evidence_refs.length : (Array.isArray(det.evidence) ? det.evidence.length : null);
       const primary = isCall
-        ? `Drafting section: ${label(sec || "narrative")}`
-        : `Saved ${label(sec || "narrative")}${det.version ? ` (v${det.version})` : ""}`;
-      const secondary = refs != null ? `${refs} evidence citation${refs === 1 ? "" : "s"}` : undefined;
+        ? `Drafting section: ${nice(sec || "narrative")}`
+        : `Saved ${nice(sec || "narrative")}${det.version ? ` (version ${det.version})` : ""}`;
+      const warn = det.warning ? plain(str(det.warning)) : "";
+      const secondary = [refs != null && `${refs} evidence citation${refs === 1 ? "" : "s"}`, warn].filter(Boolean).join(" · ") || undefined;
       return { primary, secondary, searchText: `${primary} ${secondary ?? ""}` };
     }
 
     case "review_drafts": {
       if (isCall) return { primary: "Reviewing drafted pack sections for evidence & policy compliance", searchText: "review drafts" };
       const findings = Array.isArray(det.findings) ? det.findings : [];
-      const primary = findings.length === 0 ? "All narrative drafts passed review" : `${findings.length} critic finding${findings.length === 1 ? "" : "s"} raised`;
-      return { primary, tags: findings.length > 0 ? [{ text: `${findings.length} findings`, color: "warning" }] : [{ text: "Passed", color: "success", variant: "outlined" }], searchText: primary };
+      const primary = findings.length === 0 ? "All narrative drafts passed review" : `${findings.length} review finding${findings.length === 1 ? "" : "s"} raised`;
+      const secondary = findings.length > 0
+        ? trunc(findings.map((f: Rec) => `${nice(f.section)}: ${plain(str(f.issue))}`).join("; "))
+        : undefined;
+      return { primary, secondary, tags: findings.length > 0 ? [{ text: `${findings.length} findings`, color: "warning" }] : [{ text: "Passed", color: "success", variant: "outlined" }], searchText: `${primary} ${secondary ?? ""}` };
     }
 
     case "list_case_documents": {
       if (isCall) return { primary: "Listing uploaded case documents", searchText: "list case documents" };
-      const docs = Array.isArray(det.documents) ? det.documents : [];
-      const names = docs.map((x: Rec) => x.filename || x.doc_id).filter(Boolean).slice(0, 3);
-      const primary = docs.length ? `${docs.length} document${docs.length === 1 ? "" : "s"}: ${names.join(", ")}${docs.length > 3 ? "…" : ""}` : "No documents attached";
+      const docsList = Array.isArray(det.documents) ? det.documents : [];
+      const names = docsList.map((x: Rec) => x.filename || docName(x.doc_id, docs)).filter(Boolean);
+      const primary = docsList.length ? `${docsList.length} document${docsList.length === 1 ? "" : "s"}: ${names.join(", ")}` : "No documents attached";
       return { primary, searchText: primary };
     }
 
@@ -383,53 +490,142 @@ function summarizeToolEvent(e: AuditEvent, parties: Map<string, Party>): EventSu
     case "find_in_document":
     case "read_pages":
     case "read_table":
-    case "read_document": {
-      const doc = str(args.doc_id || det.doc_id);
+    case "read_document":
+    case "verify_total": {
+      const doc = docName(args.doc_id || det.doc_id, docs, det.filename || args.filename);
+      if (tool === "document_outline") {
+        if (isCall) return { primary: `Inspecting ${doc}`, searchText: `inspecting ${doc}` };
+        const kind = fileKindLabel(det.kind);
+        const pages = typeof det.pages === "number" ? `${det.pages} page${det.pages === 1 ? "" : "s"}` : "";
+        const tables = Array.isArray(det.tables) && det.tables.length > 0 ? `${det.tables.length} table${det.tables.length === 1 ? "" : "s"}` : "";
+        const meta = [kind, pages, tables].filter(Boolean).join(", ");
+        const primary = `Inspected ${doc}${meta ? ` (${meta})` : ""}`;
+        return { primary, searchText: primary };
+      }
+      if (tool === "read_document") {
+        if (isCall) return { primary: `Reading ${doc}`, searchText: `reading ${doc}` };
+        const primary = `Read ${doc}`;
+        const secondary = det.truncated === true ? "Long document — read in parts" : undefined;
+        return { primary, secondary, searchText: `${primary} ${secondary ?? ""}` };
+      }
       if (tool === "find_in_document") {
-        const q = str(args.query);
-        const primary = isCall ? `Searching "${q}" in ${doc}` : `${Array.isArray(det.matches) ? det.matches.length : 0} matches in ${doc || "document"}`;
+        const qText = str(args.query || det.query);
+        const matches = Array.isArray(det.matches) ? det.matches.length : (typeof det.count === "number" ? det.count : 0);
+        const primary = isCall
+          ? `Searching "${qText}" in ${doc}`
+          : `${matches} match${matches === 1 ? "" : "es"} in ${doc}`;
         return { primary, searchText: primary };
       }
       if (tool === "read_pages") {
-        const range = args.last_page && args.last_page !== args.first_page ? `pages ${args.first_page}–${args.last_page}` : `page ${args.first_page ?? ""}`;
-        const primary = isCall ? `Reading ${range} of ${doc}` : `Read ${range || "pages"}`;
+        const range = args.last_page && args.last_page !== args.first_page ? `pages ${args.first_page}–${args.last_page}` : `page ${args.first_page ?? ""}`.trim();
+        const primary = isCall
+          ? `Reading ${range} of ${doc}`
+          : `Read ${range || "pages"}${doc !== "document" ? ` of ${doc}` : ""}`;
         return { primary, searchText: primary };
       }
       if (tool === "read_table") {
-        const primary = isCall ? `Reading table ${args.table_id ?? ""} in ${doc}` : `Read table ${args.table_id ?? ""}`;
+        const tbl = tableLabel(args.table_id ?? det.table_id);
+        const rowCount = Array.isArray(det.rows) ? det.rows.length : null;
+        const primary = isCall
+          ? `Reading ${tbl} in ${doc}`
+          : `Read ${tbl}${doc !== "document" ? ` in ${doc}` : ""}${rowCount != null ? ` (${rowCount} row${rowCount === 1 ? "" : "s"})` : ""}`;
         return { primary, searchText: primary };
       }
-      const primary = isCall ? `Inspecting ${doc || "document"}` : compactKv(det) || `Inspected ${doc || "document"}`;
+      // verify_total
+      const tbl = tableLabel(args.table_id ?? det.table_id);
+      if (isCall) {
+        const primary = `Checking total in ${tbl} of ${doc}`;
+        return { primary, searchText: primary };
+      }
+      const okTotal = det.matches === true || det.agrees === true;
+      const badTotal = det.matches === false || det.agrees === false;
+      const primary = okTotal
+        ? `Total in ${tbl} agreed${doc !== "document" ? ` (${doc})` : ""}`
+        : badTotal
+          ? `Total in ${tbl} did not agree${doc !== "document" ? ` (${doc})` : ""}`
+          : `Checked total in ${tbl}${doc !== "document" ? ` (${doc})` : ""}`;
+      const tags: Tag[] = okTotal ? [{ text: "Agreed", color: "success", variant: "outlined" }] : badTotal ? [{ text: "Mismatch", color: "warning" }] : [];
+      return { primary, tags, searchText: primary };
+    }
+
+    case "assess_staleness": {
+      const cls = nice(args.info_class || det.info_class || "information");
+      if (isCall) {
+        const primary = `Checking whether ${cls.toLowerCase()} (dated ${args.information_date || "unknown"}) is up to date`;
+        return { primary, searchText: primary };
+      }
+      const stWord = str(det.freshness || det.status || "checked");
+      const primary = `${cls} — ${nice(stWord)}${det.age_days != null ? ` (${det.age_days} days old)` : ""}`;
+      const tags: Tag[] = det.stale === true ? [{ text: "Out of date", color: "warning" }] : det.stale === false ? [{ text: "Up to date", color: "success", variant: "outlined" }] : [];
+      return { primary, tags, searchText: primary };
+    }
+
+    case "lookup_held_data": {
+      if (isCall) return { primary: "Checking existing records held on file", searchText: "held records" };
+      const primary = det.found === false ? "No prior records held on file" : "Checked existing records held on file";
+      return { primary, searchText: primary };
+    }
+
+    case "list_credit_queries": {
+      if (isCall) return { primary: "Checking credit queries on this case", searchText: "credit queries" };
+      const qs = Array.isArray(det.queries) ? det.queries : [];
+      const primary = qs.length === 0 ? "No credit queries" : `${qs.length} credit quer${qs.length === 1 ? "y" : "ies"}`;
+      return { primary, searchText: primary };
+    }
+
+    case "list_info_gaps": {
+      if (isCall) return { primary: "Checking for missing information", searchText: "information gaps" };
+      const gaps = Array.isArray(det.gaps) ? det.gaps : [];
+      const primary = gaps.length === 0 ? "No information gaps found" : `${gaps.length} information gap${gaps.length === 1 ? "" : "s"} identified`;
+      return { primary, searchText: primary };
+    }
+
+    case "initiate_handoffs": {
+      if (isCall) return { primary: "Starting post-approval handoffs", searchText: "post approval handoffs" };
+      const hs = Array.isArray(det.handoffs) ? det.handoffs : [];
+      const primary = hs.length ? `Started ${hs.length} post-approval handoff${hs.length === 1 ? "" : "s"}` : "Post-approval handoffs initiated";
+      return { primary, searchText: primary };
+    }
+
+    case "check_case_closure": {
+      if (isCall) return { primary: "Checking whether the case can be closed", searchText: "case closure" };
+      const primary = det.ready ? "Case is ready to close" : "Case cannot be closed yet";
+      return { primary, tags: [{ text: det.ready ? "Ready" : "Open", color: det.ready ? "success" : "warning", variant: "outlined" }], searchText: primary };
+    }
+
+    case "next_review_date": {
+      if (isCall) return { primary: "Calculating next review date", searchText: "next review date" };
+      const primary = det.next_review_date ? `Next review due ${det.next_review_date}` : "Next review date calculated";
       return { primary, searchText: primary };
     }
 
     case "record_info_request": {
-      const primary = args.item ? `Requested: ${trunc(str(args.item), 90)}` : "Information request recorded";
+      const primary = args.item ? `Requested: ${trunc(plain(str(args.item)))}` : "Information request recorded";
       const secondary = [args.recipient && `To: ${args.recipient}`, args.due_date && `Due: ${args.due_date}`].filter(Boolean).join(" · ");
       return { primary, secondary, searchText: `${primary} ${secondary}` };
     }
 
     case "record_note": {
-      const primary = args.text ? trunc(str(args.text), 110) : "Case note recorded";
+      const primary = args.text ? trunc(plain(str(args.text))) : "Case note recorded";
       return { primary, searchText: primary };
     }
 
     default: {
-      const kv = compactKv(src);
+      const kv = compactKv(src, [], parties, docs);
       return {
-        primary: kv || (isCall ? "Invoked with default context" : "Completed"),
+        primary: kv || (isCall ? "Started" : "Completed"),
         searchText: kv,
       };
     }
   }
 }
 
-function summarizeEvent(e: AuditEvent, parties: Map<string, Party>): EventSummary {
+function summarizeEvent(e: AuditEvent, parties: Map<string, Party>, docs: Map<string, string>): EventSummary {
   const det = (e.detail ?? {}) as Rec;
   const args = (e.args ?? {}) as Rec;
 
   if (e.action === "tool_called" || e.action === "tool_result") {
-    return summarizeToolEvent(e, parties);
+    return summarizeToolEvent(e, parties, docs);
   }
 
   if (e.action === "agent_complete") {
@@ -450,13 +646,13 @@ function summarizeEvent(e: AuditEvent, parties: Map<string, Party>): EventSummar
   }
 
   if (e.action === "credit_query_raised") {
-    const primary = `Query #${det.query_id ?? "?"}: ${trunc(str(det.text), 110)}`;
+    const primary = `Query #${det.query_id ?? "?"}: ${trunc(str(det.text))}`;
     const secondary = det.owner ? `Assigned to ${det.owner}` : undefined;
     return { primary, secondary, tags: [{ text: "Credit query", color: "warning" }], searchText: `${primary} ${secondary ?? ""}` };
   }
 
   if (e.action === "credit_query_resolved") {
-    const primary = `Query #${det.query_id ?? "?"} resolved: ${trunc(str(det.resolution), 100)}`;
+    const primary = `Query #${det.query_id ?? "?"} resolved: ${trunc(str(det.resolution))}`;
     const secondary = det.pack_changed ? `New pack version v${det.pack_version ?? "?"} created` : "No pack change";
     return { primary, secondary, tags: [{ text: "Resolved", color: "success" }], searchText: `${primary} ${secondary}` };
   }
@@ -484,7 +680,7 @@ function summarizeEvent(e: AuditEvent, parties: Map<string, Party>): EventSummar
   if (e.action === "submission_gate" || e.action === "submission_blocked") {
     const gaps = Array.isArray(det.gaps) ? det.gaps : [];
     const primary = e.action === "submission_blocked"
-      ? (gaps.length ? `Blocked: ${trunc(gaps.join("; "), 130)}` : "Submission blocked by gate")
+      ? (gaps.length ? `Blocked: ${trunc(gaps.map((g: unknown) => plain(String(g))).join("; "))}` : "Submission blocked by gate")
       : `Submission gate ${det.result ?? ""} · ${det.authorised ? "authorised" : "not yet authorised"}`;
     const tags: Tag[] = [{ text: e.action === "submission_blocked" ? "Blocked" : str(det.result || "Gate"), color: e.action === "submission_blocked" ? "error" : resultColor(str(det.result)) }];
     return { primary, tags, searchText: `${primary} ${gaps.join(" ")}` };
@@ -506,7 +702,7 @@ function summarizeEvent(e: AuditEvent, parties: Map<string, Party>): EventSummar
     return { primary, searchText: primary };
   }
 
-  const fallback = str(det.label) || str(det.reason) || compactKv(det) || compactKv(args);
+  const fallback = plain(str(det.label) || str(det.reason)) || compactKv(det, [], parties, docs) || compactKv(args, [], parties, docs);
   return { primary: fallback || "—", searchText: fallback };
 }
 
@@ -545,13 +741,30 @@ export default function AuditTab({ d }: Props) {
     return m;
   }, [d.parties]);
 
+  const docsMap = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const doc of (d.state?.documents ?? []) as Rec[]) {
+      if (doc?.doc_id && doc?.filename) m.set(String(doc.doc_id), String(doc.filename));
+    }
+    for (const e of q.data?.events ?? []) {
+      const det = (e.detail ?? {}) as Rec;
+      if (det.doc_id && det.filename) m.set(String(det.doc_id), String(det.filename));
+      if (Array.isArray(det.documents)) {
+        for (const doc of det.documents as Rec[]) {
+          if (doc?.doc_id && doc?.filename) m.set(String(doc.doc_id), String(doc.filename));
+        }
+      }
+    }
+    return m;
+  }, [d.state?.documents, q.data?.events]);
+
   const enriched = useMemo(() => {
     return (q.data?.events ?? []).map((e) => ({
       event: e,
-      summary: summarizeEvent(e, partiesMap),
+      summary: summarizeEvent(e, partiesMap, docsMap),
       issue: isIssueEvent(e),
     }));
-  }, [q.data?.events, partiesMap]);
+  }, [q.data?.events, partiesMap, docsMap]);
 
   const counts = useMemo(() => {
     let human = 0, agent = 0, system = 0, issues = 0;
