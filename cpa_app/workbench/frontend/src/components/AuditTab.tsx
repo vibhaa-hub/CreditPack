@@ -1,16 +1,18 @@
 import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
-  Box, Chip, Collapse, IconButton, InputAdornment, LinearProgress, Stack,
+  Box, Button, Chip, Collapse, IconButton, InputAdornment, LinearProgress, Stack,
   Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField,
   Tooltip, Typography,
 } from "@mui/material";
+import AccountTreeIcon from "@mui/icons-material/AccountTree";
 import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
 import KeyboardArrowRightIcon from "@mui/icons-material/KeyboardArrowRight";
 import SearchIcon from "@mui/icons-material/Search";
 import { api, fmtMoney, label, type AuditEvent, type CaseDetail, type Party } from "../api";
 import { Empty, Section } from "./bits";
 import { actionName, agentName, GATE, nice, plain, ruleName, toolName } from "../words";
+import AuditWorkflowModal from "./workflow/AuditWorkflowModal";
 
 type Props = { d: CaseDetail };
 type ActorFilter = "all" | "human" | "agent" | "system" | "issues";
@@ -730,10 +732,16 @@ function formatWhen(isoStr: string): { date: string; time: string } {
 }
 
 export default function AuditTab({ d }: Props) {
-  const q = useQuery({ queryKey: ["audit", d.sid], queryFn: () => api.audit(d.sid) });
+  const isLiveRun = ["running", "waiting"].includes(d.status.state);
+  const q = useQuery({
+    queryKey: ["audit", d.sid],
+    queryFn: () => api.audit(d.sid),
+    refetchInterval: isLiveRun ? 3000 : false,
+  });
   const [filter, setFilter] = useState("");
   const [actorFilter, setActorFilter] = useState<ActorFilter>("all");
   const [expanded, setExpanded] = useState<Record<number, boolean>>({});
+  const [workflowOpen, setWorkflowOpen] = useState(false);
 
   const partiesMap = useMemo(() => {
     const m = new Map<string, Party>();
@@ -794,12 +802,26 @@ export default function AuditTab({ d }: Props) {
     <Section
       title="Audit trail"
       sub="Append-only and hash-chained; the database refuses edits and deletes"
-      action={q.data && (
-        <Chip
-          size="small"
-          color={q.data.chain.ok ? "success" : "error"}
-          label={`${q.data.chain.events} events · chain ${q.data.chain.ok ? "intact" : `BROKEN at #${q.data.chain.broken_at}`}`}
-        />
+      action={(
+        <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+          <Tooltip title="Open live visual workflow & baseline comparison">
+            <Button
+              size="small"
+              variant="outlined"
+              startIcon={<AccountTreeIcon fontSize="small" />}
+              onClick={() => setWorkflowOpen(true)}
+            >
+              Workflow view
+            </Button>
+          </Tooltip>
+          {q.data && (
+            <Chip
+              size="small"
+              color={q.data.chain.ok ? "success" : "error"}
+              label={`${q.data.chain.events} events · chain ${q.data.chain.ok ? "intact" : `BROKEN at #${q.data.chain.broken_at}`}`}
+            />
+          )}
+        </Stack>
       )}
     >
       {q.isLoading && <LinearProgress sx={{ mb: 1.5 }} />}
@@ -1001,6 +1023,12 @@ export default function AuditTab({ d }: Props) {
           </Table>
         </TableContainer>
       )}
+      <AuditWorkflowModal
+        open={workflowOpen}
+        onClose={() => setWorkflowOpen(false)}
+        d={d}
+        events={q.data?.events ?? []}
+      />
     </Section>
   );
 }
