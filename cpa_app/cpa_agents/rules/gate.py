@@ -24,6 +24,64 @@ OPTIONAL_SECTIONS = ("esg",)
 
 INFO_VALIDITY_CLASS = {"financial": "financial_statements"}
 
+_INFO_LABELS = {
+    "consent": "Consent to credit searches",
+    "data_protection": "Data protection acknowledgement",
+    "entity": "Company entity details",
+    "director": "Director details",
+    "shareholder": "Shareholder / beneficial owner details",
+    "financial": "Financial statements",
+    "security": "Security / collateral valuation details",
+}
+_INFO_ACTIONS = {
+    "consent": "Case Owner to upload signed consent and record it in Documents (REQ-012)",
+    "data_protection": "Case Owner to capture data protection acknowledgement with source in Documents (REQ-015)",
+    "entity": "Case Owner to provide legal entity details with source in Documents (REQ-015)",
+    "director": "Case Owner to provide active director details with source in Documents (REQ-015)",
+    "shareholder": "Case Owner to provide shareholder / PSC details with source in Documents (REQ-015)",
+    "financial": "Case Owner to upload latest financial accounts in Documents (REQ-015)",
+    "security": "Case Owner to upload security valuation details in Documents (REQ-015)",
+}
+_CHECK_LABELS = {
+    "kyc": "KYC",
+    "aml": "AML",
+    "idv": "ID verification",
+    "sanctions": "UK Sanctions",
+    "adverse_media": "Adverse media",
+    "cra": "CRA",
+    "fca": "FCA register",
+}
+_HIT_LABELS = {
+    "potential_match": "possible match",
+    "true_match": "confirmed match",
+    "confirmed_match": "confirmed match",
+}
+
+
+def _check_label(chk: str | None) -> str:
+    key = (chk or "").strip().lower()
+    return _CHECK_LABELS.get(key, (chk or "Check").replace("_", " ").upper())
+
+
+def _format_discrepancy_gap(d: dict) -> tuple[str, str]:
+    field = (d.get("field") or "record").replace("_", " ")
+    supplied = d.get("supplied")
+    registry = d.get("registry")
+    pid = d.get("party_id")
+    pid_tag = f" ({pid})" if pid else ""
+    issue = d.get("issue") or "mismatch"
+    if supplied and registry and str(supplied).strip() != str(registry).strip():
+        subject = f'{field} "{supplied}"{pid_tag} vs Companies House "{registry}"'
+    elif supplied:
+        subject = f'{field} "{supplied}"{pid_tag}'
+    elif registry:
+        subject = f'{field} "{registry}" (Companies House)'
+    else:
+        subject = field
+    reason = f"Registry discrepancy unresolved for {subject} — {issue}"
+    action = "Onboarding Analyst to resolve in Evidence (adopt Companies House record, enter manual evidence, or dismiss) (BR-D01)"
+    return reason, action
+
 # Figures checked for consistency between sections and the computed measures (R5). After a label,
 # every plain number up to the end of the line (max 160 chars) is a candidate; thousands-formatted
 # amounts (inputs such as 6,200,000) and identifiers (CALC-002) are not. A mismatch is reported only
@@ -156,8 +214,9 @@ def evaluate(state: dict, policy: Policy, as_at: str | None = None) -> dict:
         if cls in have:
             done += 1
         else:
-            gaps.append(_gap("R1", f"mandatory information missing: {cls}",
-                             f"capture {cls} information with its source (REQ-015)"))
+            info_name = _INFO_LABELS.get(cls, cls.replace("_", " ").capitalize())
+            info_action = _INFO_ACTIONS.get(cls, f"Case Owner to capture {cls.replace('_', ' ')} information with its source in Documents (REQ-015)")
+            gaps.append(_gap("R1", f"{info_name} missing", info_action))
     for cls in sorted(cond_info - have):
         advisories.append(_gap("R7", f"conditional information not captured: {cls}",
                                "confirm it is unchanged since the last case or refresh it", "ADVISORY"))
@@ -212,15 +271,31 @@ def evaluate(state: dict, policy: Policy, as_at: str | None = None) -> dict:
             done += 1
         elif line["status"] in ("outstanding", "open", "reperform"):
             item = line["item"]                      # "<party_id>/<check>": exceptions are per party ID
+            chk_name = _check_label(line.get("check"))
+            party_name = line.get("party") or "case"
+            party_id = line.get("party_id")
+            who = f"{party_name} ({party_id})" if party_id and party_id != party_name else party_name
             exc = _exception_for(state, "R2", item)
             if exc:
                 done += 1
                 advisories.append(_gap("R2", f"{item} open under authorised exception", "none",
                                        "ADVISORY", exception=exc))
             else:
-                gaps.append(_gap("R2", f"mandatory check outstanding: {line['reason']}",
-                                 "perform the check, or record a manual alternative with evidence (REQ-092)",
-                                 item=item))
+                raw_reason = (line.get("reason") or "").strip()
+                if line.get("check") == "cra":
+                    reason = "Customer Risk Assessment (CRA) outcome not recorded for this dealer relationship (BR-D03)"
+                    action = "Onboarding / Financial Crime Analyst to record Customer Risk Assessment in Checks"
+                elif line.get("check") == "sanctions" and line.get("name_resolved") is False:
+                    reason = f"UK Sanctions held for {who} — awaiting official name confirmation"
+                    action = "Onboarding Analyst to resolve director name discrepancy in Evidence; screening runs automatically"
+                elif line["status"] == "reperform":
+                    reason = f"{chk_name} for {who} needs re-running: {raw_reason}" if raw_reason else f"{chk_name} for {who} needs re-running"
+                    action = "Onboarding / Financial Crime Analyst to re-run check or record manual evidence in Checks (REQ-092)"
+                else:
+                    detail = raw_reason if raw_reason and who not in raw_reason else "awaiting verification with evidence"
+                    reason = f"{chk_name} check outstanding for {who} — {detail}"
+                    action = "Onboarding / Financial Crime Analyst to complete check or record manual evidence in Checks (REQ-092)"
+                gaps.append(_gap("R2", reason, action, item=item))
     if checklist.get("checks") in ("R", "C") and not policy.is_set("fca_regulatory_scope"):
         advisories.append(_gap("R7", "FCA regulatory check scope NOT CONFIGURED (OQ-01)",
                                "SME to define the scope in policy.yaml before go-live", "ADVISORY"))
@@ -228,11 +303,24 @@ def evaluate(state: dict, policy: Policy, as_at: str | None = None) -> dict:
     # ---- R3 hit undispositioned ----
     for h in state.get("hits_open") or []:
         who = f"{h.get('party_name') or h.get('party')} ({h.get('party_id')})"
-        gaps.append(_gap("R3", f"undispositioned {h.get('result', 'hit')}: {who}/{h.get('check')}",
-                         "authorised analyst to record a disposition with rationale (REQ-032)"))
+        chk_name = _check_label(h.get("check"))
+        res_key = str(h.get("result") or "hit").strip().lower()
+        res_label = _HIT_LABELS.get(res_key, res_key.replace("_", " "))
+        gaps.append(_gap("R3", f"{chk_name} {res_label} awaiting disposition for {who}",
+                         "Financial Crime Analyst to review hit evidence and record disposition in Checks (REQ-032)"))
     if ch.halted(state):
-        gaps.append(_gap("R3", "case halted: confirmed match escalated to Financial Crime Compliance",
-                         "await Financial Crime Compliance outcome"))
+        confirmed = next(
+            (h for h in (state.get("hits_open") or [])
+             if str(h.get("result") or "").strip().lower() in ("true_match", "confirmed_match")),
+            None,
+        )
+        if confirmed:
+            c_who = f"{confirmed.get('party_name') or confirmed.get('party')} ({confirmed.get('party_id')})"
+            c_chk = _check_label(confirmed.get("check"))
+            halt_msg = f"Case halted: confirmed {c_chk} match for {c_who} escalated to Financial Crime Compliance"
+        else:
+            halt_msg = "Case halted: confirmed match escalated to Financial Crime Compliance"
+        gaps.append(_gap("R3", halt_msg, "Financial Crime Analyst to coordinate Financial Crime Compliance outcome"))
 
     # ---- R4 narrative unreviewed (incl. decision language BR-D12 and uncited text ARCH-G08) ----
     for name, sec in sorted(sections.items()):
@@ -319,8 +407,8 @@ def evaluate(state: dict, policy: Policy, as_at: str | None = None) -> dict:
                              item=d.get("id")))
     for d in state.get("registry_discrepancies") or []:
         if not d.get("resolved_by"):
-            gaps.append(_gap("R1", f"registry discrepancy unresolved: {d.get('field')} ({d.get('issue')})",
-                             "case owner to resolve and record the resolution (BR-D01)"))
+            d_reason, d_action = _format_discrepancy_gap(d)
+            gaps.append(_gap("R1", d_reason, d_action))
     if reg_unavailable:
         if not rv:
             gaps.append(_gap("R1", "registry verification outstanding: the registry lookup was unavailable",

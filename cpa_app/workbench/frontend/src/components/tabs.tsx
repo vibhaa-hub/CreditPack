@@ -16,7 +16,7 @@ import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
 import { api, docUrl, fmtMoney, label, packUrl, type CaseDetail, type Gap, type Party } from "../api";
 import { useAct, useMe } from "../hooks";
 import { useNotify } from "../notify";
-import { exceptionable, gapTab, GATE, nice, plain, ruleName } from "../words";
+import { exceptionable, gapRoles, gapTab, GATE, nice, plain, ruleName } from "../words";
 import ActionDialog, { docOptions, today } from "./ActionDialog";
 import { DocLink, Empty, KV, Locked, Section, StatusChip, statusTone } from "./bits";
 import DiscrepancyDialog from "./DiscrepancyDialog";
@@ -37,7 +37,12 @@ export const TAB_LABELS: Record<string, string> = {
 function GoTo({ sid, tab, children }: { sid: string; tab: string; children?: ReactNode }) {
   const nav = useNavigate();
   return (
-    <Button size="small" endIcon={<ArrowForwardIcon />} onClick={() => nav(`/cases/${sid}/${tab}`)} sx={{ whiteSpace: "nowrap" }}>
+    <Button
+      size="small"
+      endIcon={<ArrowForwardIcon />}
+      onClick={() => nav(`/cases/${sid}/${tab}`)}
+      sx={{ whiteSpace: "normal", textAlign: "right", lineHeight: 1.25, px: 0.75 }}
+    >
       {children ?? TAB_LABELS[tab] ?? label(tab)}
     </Button>
   );
@@ -54,24 +59,32 @@ export function progressSteps(d: CaseDetail): Step[] {
   const st = d.state, g = d.gate, out: Step[] = [];
   const count = (xs: Any[] | undefined, ok: (x: Any) => boolean) => [(xs ?? []).filter(ok).length, (xs ?? []).length];
   const running = d.status.workflow === "preparation" && ["running", "waiting"].includes(d.status.state);
-  out.push({ label: "Preparation by the agents", done: !!st.gate_status, tab: "gate",
-    detail: running ? "running now" : st.gate_status ? undefined : "not run yet" });
+  out.push({
+    label: "Preparation by the agents", done: !!st.gate_status, tab: "gate",
+    detail: running ? "running now" : st.gate_status ? undefined : "not run yet"
+  });
   if (!st.gate_status) return out;
 
   const reg = g?.check_register ?? [];
   if (reg.length) {
     const [c, n] = count(reg, (x) => x.status === "complete");
-    out.push({ label: "Mandatory checks complete", done: c === n, detail: `${c} of ${n}`, tab: "checks",
-      problem: reg.some((x) => x.status === "hold") });
+    out.push({
+      label: "Mandatory checks complete", done: c === n, detail: `${c} of ${n}`, tab: "checks",
+      problem: reg.some((x) => x.status === "hold")
+    });
   }
   const hits = (st.hits_open ?? []).length, disp = (st.hit_dispositions ?? []).length;
-  if (hits || disp) out.push({ label: "Screening matches reviewed", done: hits === 0, tab: "checks",
-    detail: hits ? `${hits} waiting for review` : `${disp} reviewed` });
+  if (hits || disp) out.push({
+    label: "Screening matches reviewed", done: hits === 0, tab: "checks",
+    detail: hits ? `${hits} waiting for review` : `${disp} reviewed`
+  });
   out.push({ label: "Customer risk assessment recorded", done: !!st.cra_recorded_by, tab: "checks" });
-  if (st.registry_record?.status === "unavailable") out.push({ label: "Manual registry verification recorded",
+  if (st.registry_record?.status === "unavailable") out.push({
+    label: "Manual registry verification recorded",
     done: !!st.registry_verification, tab: "evidence",
     problem: st.registry_verification?.outcome === "differences found",
-    detail: st.registry_verification ? st.registry_verification.outcome : "Companies House was unavailable" });
+    detail: st.registry_verification ? st.registry_verification.outcome : "Companies House was unavailable"
+  });
   if ((st.registry_discrepancies ?? []).length) {
     const [c, n] = count(st.registry_discrepancies, (x) => !!x.resolved_by);
     out.push({ label: "Companies House differences resolved", done: c === n, detail: `${c} of ${n}`, tab: "evidence" });
@@ -93,18 +106,26 @@ export function progressSteps(d: CaseDetail): Step[] {
   out.push(st.lending_request
     ? { label: "Pricing and terms authorised", done: !!st.pricing_authorised_by, tab: "request" }
     : { label: "Lending request recorded", done: false, tab: "request" });
-  if (g) out.push({ label: "Readiness check passed", done: g.submission_may_be_authorised || !!st.submitted, tab: "gate",
-    detail: g.gaps.length ? `${g.gaps.length} blocking item${g.gaps.length === 1 ? "" : "s"}` : undefined });
+  if (g) out.push({
+    label: "Readiness check passed", done: g.submission_may_be_authorised || !!st.submitted, tab: "gate",
+    detail: g.gaps.length ? `${g.gaps.length} blocking item${g.gaps.length === 1 ? "" : "s"}` : undefined
+  });
   out.push({ label: "Submission authorised by the case owner", done: !!st.submission_authorised_by, tab: "submission" });
-  out.push({ label: "Pack sent to Credit", done: !!st.submitted, tab: "submission",
-    detail: st.submitted ? `version ${st.submitted.pack_version}` : undefined });
-  if (st.submitted) out.push({ label: "Credit decision recorded", done: !!st.credit_outcome, tab: "credit",
+  out.push({
+    label: "Pack sent to Credit", done: !!st.submitted, tab: "submission",
+    detail: st.submitted ? `version ${st.submitted.pack_version}` : undefined
+  });
+  if (st.submitted) out.push({
+    label: "Credit decision recorded", done: !!st.credit_outcome, tab: "credit",
     detail: st.credit_outcome ?? (d.queries.some((q) => q.status !== "resolved") ? "open query from Credit" : undefined),
-    problem: st.credit_outcome === "declined" });
+    problem: st.credit_outcome === "declined"
+  });
   if (["approved", "approved with conditions"].includes(st.credit_outcome)) {
     const [hc, hn] = count(st.handoffs, (h) => ["complete", "closed"].includes(h.status));
-    out.push({ label: "Post-approval handoffs complete", done: hn > 0 && hc === hn, tab: "handoffs",
-      detail: hn ? `${hc} of ${hn}` : "not started" });
+    out.push({
+      label: "Post-approval handoffs complete", done: hn > 0 && hc === hn, tab: "handoffs",
+      detail: hn ? `${hc} of ${hn}` : "not started"
+    });
     if ((st.conditions_status ?? []).length) {
       const [c, n] = count(st.conditions_status, (x) => x.status === "satisfied");
       out.push({ label: "Conditions of approval satisfied", done: c === n, detail: `${c} of ${n}`, tab: "handoffs" });
@@ -167,13 +188,61 @@ export function GateTab({ d }: P) {
                       <StatusChip tone="error" label={ruleName(rule)} />
                       <Typography variant="caption" color="text.secondary">{gaps.length} item{gaps.length === 1 ? "" : "s"}</Typography>
                     </Stack>
-                    <TableContainer><Table size="small">
-                      <TableHead><TableRow><TableCell>What's blocking</TableCell><TableCell>What to do</TableCell><TableCell /></TableRow></TableHead>
-                      <TableBody>{gaps.map((x, i) => (
-                        <TableRow key={i}><TableCell>{plain(x.reason)}</TableCell><TableCell>{plain(x.action)}</TableCell>
-                          <TableCell align="right"><GoTo sid={d.sid} tab={gapTab(x)}>Fix in {TAB_LABELS[gapTab(x)]}</GoTo></TableCell></TableRow>))}
-                      </TableBody>
-                    </Table></TableContainer>
+                    <TableContainer sx={{ border: 1, borderColor: "divider", borderRadius: 1.5, overflowX: "hidden" }}>
+                      <Table size="small" sx={{ width: "100%", tableLayout: "fixed" }}>
+                        <colgroup>
+                          <col style={{ width: "41%" }} />
+                          <col style={{ width: "39%" }} />
+                          <col style={{ width: "20%" }} />
+                        </colgroup>
+                        <TableHead>
+                          <TableRow sx={{ bgcolor: "action.hover" }}>
+                            <TableCell sx={{ fontWeight: 600, py: 1, px: 1.25 }}>What&apos;s blocking</TableCell>
+                            <TableCell sx={{ fontWeight: 600, py: 1, px: 1.25 }}>What to do</TableCell>
+                            <TableCell align="right" sx={{ fontWeight: 600, py: 1, px: 1.25 }} />
+                          </TableRow>
+                        </TableHead>
+                        <TableBody>
+                          {gaps.map((x, i) => {
+                            const roles = gapRoles(x);
+                            const tab = gapTab(x);
+                            return (
+                              <TableRow key={i} hover sx={{ "& > td": { verticalAlign: "top", py: 1.1, px: 1.25 } }}>
+                                <TableCell sx={{ wordBreak: "break-word", lineHeight: 1.4 }}>{plain(x.reason)}</TableCell>
+                                <TableCell sx={{ wordBreak: "break-word", lineHeight: 1.4 }}>
+                                  <Stack spacing={0.75}>
+                                    <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.4 }}>
+                                      {plain(x.action)}
+                                    </Typography>
+                                    <Stack direction="row" spacing={0.6} flexWrap="wrap" useFlexGap>
+                                      {roles.map((role) => (
+                                        <Chip
+                                          key={role.label}
+                                          size="small"
+                                          variant="outlined"
+                                          color={role.color}
+                                          label={role.label}
+                                          sx={{
+                                            height: "auto",
+                                            py: 0.25,
+                                            fontSize: 11,
+                                            fontWeight: 500,
+                                            "& .MuiChip-label": { whiteSpace: "normal", overflow: "visible", textOverflow: "clip" },
+                                          }}
+                                        />
+                                      ))}
+                                    </Stack>
+                                  </Stack>
+                                </TableCell>
+                                <TableCell align="right">
+                                  <GoTo sid={d.sid} tab={tab}>Fix in {TAB_LABELS[tab]}</GoTo>
+                                </TableCell>
+                              </TableRow>
+                            );
+                          })}
+                        </TableBody>
+                      </Table>
+                    </TableContainer>
                   </Box>)))}
               {g.advisories.length > 0 && (
                 <Accordion disableGutters variant="outlined">
@@ -199,8 +268,10 @@ export function GateTab({ d }: P) {
             {canExcept.length === 0 ? <Empty>Nothing on this case can take an exception right now.</Empty> : (
               <ActionDialog button="Record an exception" title="Authorised exception" submitLabel="Record exception" variant="outlined"
                 perm={d.permissions.authorise_exception}
-                fields={[{ name: "target", label: "Blocking item", required: true,
-                  options: canExcept.map((x) => ({ value: `${x.rule}\u0001${x.item}`, label: `${ruleName(x.rule)}: ${plain(x.reason)}` })) },
+                fields={[{
+                  name: "target", label: "Blocking item", required: true,
+                  options: canExcept.map((x) => ({ value: `${x.rule}\u0001${x.item}`, label: `${ruleName(x.rule)}: ${plain(x.reason)}` }))
+                },
                 { name: "reason", label: "Reason", required: true, multiline: true }]}
                 onSubmit={(v) => {
                   const [rule, item] = v.target.split("\u0001");
@@ -467,8 +538,10 @@ export function EvidenceTab({ d }: P) {
                   {x.resolved_by ? <Typography variant="caption" color="success.main">{x.outcome === "merge" ? "Merged" : "Different people"}: {x.resolved_by}, {x.reason}</Typography>
                     : <ActionDialog button="Decide" title={`Possible duplicate: ${x.party_ids.join(" / ")}`} submitLabel="Record decision" variant="outlined"
                       perm={p.resolve_duplicate_party}
-                      fields={[{ name: "outcome", label: "Decision", options: [{ value: "distinct", label: "Different people: keep both" },
-                        { value: "merge", label: "Same person: merge into the lower reference" }] },
+                      fields={[{
+                        name: "outcome", label: "Decision", options: [{ value: "distinct", label: "Different people: keep both" },
+                        { value: "merge", label: "Same person: merge into the lower reference" }]
+                      },
                       { name: "reason", label: "Reason (the evidence you relied on)", required: true, multiline: true }]}
                       onSubmit={(v) => act.mutateAsync({ action: "resolve_duplicate_party", body: { ...v, idx: i, _prereq: d.prereq[`dup:${i}`] } })}>
                       {both.map((q, n) => q && (
@@ -562,8 +635,10 @@ export function ChecksTab({ d }: P) {
               <Alert key={i} severity="error" action={
                 <ActionDialog button="Decide" title={`Screening match: ${partyLabel(h)}, ${nice(h.check)}`} submitLabel="Record decision" color="error"
                   perm={p.disposition_hit}
-                  fields={[{ name: "disposition", label: "Decision", options: [{ value: "false positive", label: "Not a match (false positive)" },
-                    { value: "true match", label: "Confirmed match" }] },
+                  fields={[{
+                    name: "disposition", label: "Decision", options: [{ value: "false positive", label: "Not a match (false positive)" },
+                    { value: "true match", label: "Confirmed match" }]
+                  },
                   { name: "rationale", label: "Rationale", required: true, multiline: true }]}
                   onSubmit={(v) => act.mutateAsync({ action: "disposition_hit", body: { ...v, idx: i, _prereq: d.prereq[`hit:${i}`] } })}>
                   <Alert severity="warning">
@@ -593,8 +668,10 @@ export function ChecksTab({ d }: P) {
         <Section title="Record a check done by hand" sub="Evidence is required">
           <ActionDialog button="Record a manual check" title="Record a manual check" submitLabel="Record" variant="outlined"
             perm={p.record_manual_check}
-            fields={[{ name: "party_id", label: "Party", required: true,
-              options: d.parties.map((q) => ({ value: q.party_id, label: `${q.name} (${q.party_id})` })) },
+            fields={[{
+              name: "party_id", label: "Party", required: true,
+              options: d.parties.map((q) => ({ value: q.party_id, label: `${q.name} (${q.party_id})` }))
+            },
             { name: "check", label: "Check", options: ["kyc", "aml", "sanctions", "idv", "adverse_media"].map((c) => ({ value: c, label: nice(c) })) },
             { name: "result", label: "Result", options: ["clear", "potential_match", "unavailable", "idv_failed"].map((c) => ({ value: c, label: nice(c) })) },
             { name: "tool_used", label: "Source or service used", required: true },
@@ -800,7 +877,7 @@ export function RequestTab({ d }: P) {
                   onSubmit={() => act.mutateAsync({ action: "authorise_pricing", body: { _prereq: d.prereq.pricing } })}>
                   <Alert severity="info">You are authorising the request as proposed by <b>{lr.preparer}</b>.</Alert>
                   <KV rows={[["Facility", lr.facility_type && label(lr.facility_type)], ["Amount", lr.amount != null && `£${fmtMoney(lr.amount)}`],
-                    ["Terms", lr.terms], ["Pricing", lr.pricing],
+                  ["Terms", lr.terms], ["Pricing", lr.pricing],
                   ["Facility used", st.measures_detail?.utilisation_pct?.display], ["Security cover", st.measures_detail?.security_cover_x?.display]]} />
                 </ActionDialog>)}
         </Section>

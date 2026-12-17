@@ -611,12 +611,20 @@ export default function WorkflowCanvas({
                         </Box>
 
                         <Box sx={{ minWidth: 0, flex: 1 }}>
-                          <Typography variant="body2" fontWeight={700} noWrap sx={{ lineHeight: 1.25 }}>
+                          <Typography
+                            variant="body2"
+                            fontWeight={700}
+                            sx={{ lineHeight: 1.25, wordBreak: "break-word" }}
+                          >
                             {def.title}
                           </Typography>
-                          <Stack direction="row" spacing={0.5} alignItems="center" sx={{ color: "text.secondary", mt: 0.15 }}>
+                          <Stack direction="row" spacing={0.5} alignItems="center" sx={{ color: "text.secondary", mt: 0.2 }}>
                             {kindIcon(def.kind)}
-                            <Typography variant="caption" color="text.secondary" noWrap sx={{ fontSize: 10.8 }}>
+                            <Typography
+                              variant="caption"
+                              color="text.secondary"
+                              sx={{ fontSize: 10.8, lineHeight: 1.25, wordBreak: "break-word" }}
+                            >
                               {def.roleHint || (def.kind === "orchestrator" ? "Orchestrator" : def.kind === "human" ? "Human" : "AI Agent")}
                             </Typography>
                           </Stack>

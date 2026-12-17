@@ -44,6 +44,8 @@ export const ruleName = (r: string) => RULES[r] ?? r;
 /** The case tab where a gap is fixed. */
 export function gapTab(g: Gap): string {
   const r = g.reason.toLowerCase();
+  const a = g.action.toLowerCase();
+  if (g.rule === "R2" && a.includes("in evidence")) return "evidence";
   if (g.rule === "R2" || g.rule === "R3") return "checks";
   if (g.rule === "R4") return "narrative";
   if (g.rule === "R5") return /states (amount|[a-z_]+ \d)/.test(r) ? "narrative" : "analysis";
@@ -51,6 +53,36 @@ export function gapTab(g: Gap): string {
   if (/template section|optional section/.test(r)) return "narrative";
   if (/lending request|pricing/.test(r)) return "request";
   return "documents";
+}
+
+export type RoleBadge = {
+  label: string;
+  color: "default" | "primary" | "secondary" | "info" | "warning" | "error";
+};
+
+/** The role(s) responsible for clearing a blocking gap in the Readiness table. */
+export function gapRoles(g: Gap): RoleBadge[] {
+  const a = g.action.toLowerCase();
+  const r = g.reason.toLowerCase();
+  if (a.includes("financial crime compliance") || r.includes("case halted")) {
+    return [{ label: "Financial Crime Analyst", color: "error" }];
+  }
+  if (a.includes("onboarding / financial crime")) {
+    return [
+      { label: "Onboarding Analyst", color: "info" },
+      { label: "Financial Crime Analyst", color: "warning" },
+    ];
+  }
+  if (g.rule === "R3" || a.includes("financial crime analyst")) {
+    return [{ label: "Financial Crime Analyst", color: "warning" }];
+  }
+  if (a.includes("onboarding analyst") || r.includes("registry discrepancy") || r.includes("registry verification")) {
+    return [{ label: "Onboarding Analyst", color: "info" }];
+  }
+  if (a.includes("pricing authority") || r.includes("pricing")) {
+    return [{ label: "Pricing Authority", color: "secondary" }];
+  }
+  return [{ label: "Case Owner", color: "primary" }];
 }
 
 /** Gaps an authorised exception can clear, as the server matches them (rule + item). */

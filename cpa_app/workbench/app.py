@@ -174,7 +174,11 @@ def create_app(workflows: dict | None = None, sessions=None, secret: str | None 
         mine = []
         for c in await all_cases():
             for w in c["waiting"]:
-                if w["role"] in u["roles"] or (w["role"] == "account_manager" and "wholesale_manager" in u["roles"]):
+                if (
+                    w["role"] in u["roles"]
+                    or (w["role"] == "account_manager" and "wholesale_manager" in u["roles"])
+                    or (w["item"] == "Record the CRA outcome" and "financial_crime_analyst" in u["roles"])
+                ):
                     mine.append({"sid": c["sid"], "case_id": c["case_id"], "dealer": c["dealer"], "stage": c["stage"],
                                  "created": c["created"], **w})
         return {"items": mine}

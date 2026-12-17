@@ -369,6 +369,7 @@ def test_queue_shows_each_role_its_own_items(app):
     items = lambda u: [i["item"] for i in login(app, u).get("/api/queue").json()["items"]]
     assert "Review section business background" in items("jsmith")
     assert "Record the CRA outcome" in items("ob4")
+    assert "Record the CRA outcome" in items("fc7")
     assert "Authorise pricing and terms" in items("pc2")
     assert items("ops1") == [] and not any("Review section" in i for i in items("pc2"))
 

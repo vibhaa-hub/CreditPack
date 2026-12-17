@@ -60,7 +60,7 @@ def test_r1_missing_information_section_request_pricing():
     r = _eval(info_items=st, lending_request=None)
     assert r["result"] == "BLOCK" and r["deciding_rule"] == "R1"
     reasons = " | ".join(g["reason"] for g in r["gaps"])
-    assert "data_protection" in reasons and "lending request missing" in reasons
+    assert "Data protection" in reasons and "lending request missing" in reasons
     assert all(g["action"] for g in r["gaps"])              # BR-U04: every block has a corrective action
     secs = {k: v for k, v in READY["sections"].items() if k != "security_review"}
     assert "security_review" in " ".join(g["reason"] for g in _eval(sections=secs)["gaps"])
@@ -92,11 +92,27 @@ def test_r2_authorised_exception_releases_item():
 def test_r3_undispositioned_hit_and_halt():
     r = _eval(hits_open=[{"party_id": "P-1", "party_name": "A. Director", "check": "sanctions",
                           "result": "potential_match"}])
-    assert "R3" in _rules(r) and "A. Director (P-1)/sanctions" in r["gaps"][0]["reason"]
-    assert any("halted" in g["reason"] for g in _eval(case_halted=True)["gaps"])
+    assert "R3" in _rules(r)
+    assert "A. Director (P-1)" in r["gaps"][0]["reason"] and "UK Sanctions" in r["gaps"][0]["reason"]
+    assert any("halted" in g["reason"].lower() for g in _eval(case_halted=True)["gaps"])
     confirmed = _eval(hits_open=[{"party_id": "P-1", "party_name": "A. Director", "check": "sanctions",
                                   "result": "confirmed_match"}])
-    assert any("halted" in g["reason"] for g in confirmed["gaps"])      # derived from the open hit
+    assert any("halted" in g["reason"].lower() and "A. Director (P-1)" in g["reason"] for g in confirmed["gaps"])      # derived from the open hit
+
+
+def test_r1_registry_discrepancy_names_party_and_onboarding_analyst():
+    r = _eval(registry_discrepancies=[{
+        "field": "director",
+        "supplied": "Robbert Forester",
+        "registry": "Robert Thomas Forrester",
+        "party_id": "P-1",
+        "issue": "potential name match on registry",
+    }])
+    gap = next(g for g in r["gaps"] if "Registry discrepancy" in g["reason"])
+    assert "Robbert Forester" in gap["reason"]
+    assert "Robert Thomas Forrester" in gap["reason"]
+    assert "P-1" in gap["reason"]
+    assert "Onboarding Analyst" in gap["action"]
 
 
 def test_r4_unreviewed_decision_language_uncited():
