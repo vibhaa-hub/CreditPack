@@ -133,7 +133,7 @@ function deriveAgentTools(
 export function deriveWorkflowState(d: CaseDetail, events: AuditEvent[]): DerivedWorkflow {
   const st = (d.state ?? {}) as Rec;
   const g = d.gate;
-  const isRunning = d.status.state === "running";
+  const isRunning = ["running", "waiting"].includes(d.status.state);
   const doneAgents = new Set(d.status.agents_completed ?? []);
 
   const eventsByActor = new Map<string, AuditEvent[]>();
@@ -172,6 +172,9 @@ export function deriveWorkflowState(d: CaseDetail, events: AuditEvent[]): Derive
         activeAgentId = actor;
         activeToolName = info.tool;
       }
+    }
+    if (!activeAgentId && d.status.waiting_on) {
+      activeAgentId = d.status.waiting_on;
     }
     if (!activeAgentId) {
       for (let i = events.length - 1; i >= 0; i--) {
@@ -269,11 +272,11 @@ export function deriveWorkflowState(d: CaseDetail, events: AuditEvent[]): Derive
     }
 
     if (node.id === "human_screening") {
-      const hitLines = register.filter((r) =>
-        r.status === "hold" || ["potential_match", "true_match", "false_positive"].includes((r.marker || "").toLowerCase()));
-      const openHits = hitLines.filter((r) => r.status === "hold" || r.status === "open");
-      const trueMatch = hitLines.some((r) => (r.marker || "").toLowerCase() === "true_match" || r.status === "halted");
-      const visible = hitLines.length > 0;
+      const openHits: Rec[] = st.hits_open ?? [];
+      const disposedHits: Rec[] = st.hit_dispositions ?? [];
+      const totalHits = openHits.length + disposedHits.length;
+      const trueMatch = Boolean(st.case_halted) || openHits.some((h) => ["true_match", "confirmed_match"].includes(String(h.result || "").toLowerCase()));
+      const visible = totalHits > 0;
       const status: NodeStatus = !visible
         ? "not_started"
         : trueMatch
@@ -287,11 +290,14 @@ export function deriveWorkflowState(d: CaseDetail, events: AuditEvent[]): Derive
         visibleInLive: visible,
         statusLabel: status === "blocked" ? "Confirmed match" : status === "waiting" ? `${openHits.length} to review` : "Dispositioned",
         summary: visible
-          ? `${hitLines.length - openHits.length} of ${hitLines.length} hit${hitLines.length === 1 ? "" : "s"} dispositioned`
+          ? `${disposedHits.length} of ${totalHits} hit${totalHits === 1 ? "" : "s"} dispositioned`
           : "No screening hits",
-        detailLines: hitLines.slice(0, 6).map((r) => `${r.party} · ${nice(r.check)} — ${nice(r.status)}`),
+        detailLines: [
+          ...openHits.slice(0, 4).map((h) => `${h.party_name || h.party_id} · ${nice(h.check)} — awaiting review`),
+          ...disposedHits.slice(0, 4).map((h) => `${h.party_name || h.party_id} · ${nice(h.check)} — ${nice(h.disposition || "dispositioned")}`),
+        ],
         tools: [],
-        eventCount: hitLines.length,
+        eventCount: totalHits,
       });
       continue;
     }
@@ -333,22 +339,30 @@ export function deriveWorkflowState(d: CaseDetail, events: AuditEvent[]): Derive
     }
 
     if (node.id === "human_pricing") {
+      const reqDecision = st.applicability?.activities?.request?.decision;
+      const confirmed = reqDecision === "CONFIRMED" || Boolean(st.terms_confirmation?.by);
+      const confirmNeeded = reqDecision === "CONFIRM";
       const hasReq = Boolean(st.lending_request);
-      const auth = Boolean(st.pricing_authorised_by);
-      const status: NodeStatus = auth ? "completed" : hasReq ? "waiting" : "not_started";
+      const auth = Boolean(st.pricing_authorised_by) || confirmed;
+      const status: NodeStatus = auth ? "completed" : (hasReq || confirmNeeded) ? "waiting" : "not_started";
       nodesById.set(node.id, {
         node,
         status,
         visibleInLive: true,
-        statusLabel: auth ? "Authorised" : hasReq ? "Awaiting approval" : "Pending",
-        summary: auth
-          ? `Authorised by ${st.pricing_authorised_by}`
-          : hasReq
-            ? "Waiting on Pricing Authority"
-            : "After lending request",
+        statusLabel: confirmed ? "Terms confirmed" : auth ? "Authorised" : confirmNeeded ? "Confirm terms" : hasReq ? "Awaiting approval" : "Pending",
+        summary: confirmed
+          ? `Confirmed by ${st.terms_confirmation?.by || d.owner || "case owner"}`
+          : auth
+            ? `Authorised by ${st.pricing_authorised_by}`
+            : confirmNeeded
+              ? "Owner to confirm unchanged terms"
+              : hasReq
+                ? "Waiting on Pricing Authority"
+                : "After lending request",
         detailLines: [
           st.lending_request?.facility_type ? `Facility: ${nice(st.lending_request.facility_type)}` : "",
-          auth ? `Authorised by: ${st.pricing_authorised_by}` : "",
+          confirmed ? `Unchanged terms confirmed (${st.terms_confirmation?.source || ""})` : "",
+          st.pricing_authorised_by ? `Authorised by: ${st.pricing_authorised_by}` : "",
         ].filter(Boolean),
         tools: [],
         eventCount: auth ? 1 : 0,
@@ -507,17 +521,25 @@ export function deriveWorkflowState(d: CaseDetail, events: AuditEvent[]): Derive
     const allDone = agents.length > 0 && agents.every((a) => completedActors.has(a));
     const hasBlockedSys = sysEvs.some((e) => e.action === "submission_blocked");
 
+    const caseClearedPrep = Boolean(st.submitted || g?.submission_may_be_authorised);
+    const unresolvedDisc = discrepancies.some((x) => !(x.resolved_by || x.resolution));
+    const openHitsCount = (st.hits_open ?? []).length;
+    const allChecksDone = register.length > 0 && register.every((r) => r.status === "complete");
+    const issueResolved = caseClearedPrep
+      || (node.id === "entity_structure_agent" && !unresolvedDisc)
+      || (node.id === "due_diligence_screening" && openHitsCount === 0 && allChecksDone);
+
     let status: NodeStatus = "not_started";
     if (isAct) {
       status = "running";
     } else if (node.id === "pack_transmit_agent") {
       status = st.submitted ? "completed" : hasBlockedSys ? "blocked" : "not_started";
     } else if (node.id === "pack_validation_agent" && g) {
-      status = g.result === "BLOCK" ? "blocked" : g.result === "ADVISORY" ? "waiting" : "completed";
+      status = (st.submitted || g.submission_may_be_authorised) ? "completed" : g.result === "BLOCK" ? "blocked" : "waiting";
     } else if (allDone || (anyDone && !isRunning)) {
-      status = hasIssue ? "waiting" : "completed";
+      status = hasIssue && !issueResolved ? "waiting" : "completed";
     } else if (allNodeEvs.length > 0) {
-      status = hasIssue ? "blocked" : isRunning ? "running" : "completed";
+      status = hasIssue && !issueResolved ? "blocked" : isRunning ? "running" : "completed";
     }
 
     let statusLabel = "Pending";
@@ -532,6 +554,10 @@ export function deriveWorkflowState(d: CaseDetail, events: AuditEvent[]): Derive
       summary = `${g.completeness.display} complete · ${g.gaps.length} gap${g.gaps.length === 1 ? "" : "s"}`;
     } else if (node.id === "pack_transmit_agent" && st.submitted) {
       summary = `Pack v${st.submitted.pack_version} transmitted`;
+    } else if (node.id === "entity_structure_agent" && st.registry_decision?.action === "REUSE") {
+      summary = `Reused approved registry (${st.registry_decision.source})`;
+    } else if (node.id === "entity_structure_agent" && st.registry_decision?.action === "TARGETED") {
+      summary = `Targeted CH refresh (${(st.registry_decision.scopes ?? []).join(", ") || "officers"})`;
     } else if (node.id === "intake_classifier_agent" && st.case_id) {
       const relCount = Array.isArray(st.related_cases) ? st.related_cases.length : 0;
       summary = `${st.case_id} · ${relCount} related case${relCount === 1 ? "" : "s"}`;

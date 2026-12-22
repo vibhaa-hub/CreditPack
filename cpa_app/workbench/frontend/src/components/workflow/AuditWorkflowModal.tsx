@@ -7,13 +7,17 @@ import {
 import { alpha, useTheme } from "@mui/material/styles";
 import AccountTreeIcon from "@mui/icons-material/AccountTree";
 import BuildOutlinedIcon from "@mui/icons-material/BuildOutlined";
+import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import CloseIcon from "@mui/icons-material/Close";
+import ErrorIcon from "@mui/icons-material/Error";
 import FiberManualRecordIcon from "@mui/icons-material/FiberManualRecord";
 import FitScreenIcon from "@mui/icons-material/FitScreen";
 import HubIcon from "@mui/icons-material/Hub";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import PersonOutlineIcon from "@mui/icons-material/PersonOutline";
 import PlayCircleOutlineIcon from "@mui/icons-material/PlayCircleOutline";
+import RadioButtonUncheckedIcon from "@mui/icons-material/RadioButtonUnchecked";
+import ScheduleIcon from "@mui/icons-material/Schedule";
 import SchemaOutlinedIcon from "@mui/icons-material/SchemaOutlined";
 import SmartToyOutlinedIcon from "@mui/icons-material/SmartToyOutlined";
 import ZoomInIcon from "@mui/icons-material/ZoomIn";
@@ -51,8 +55,11 @@ export default function AuditWorkflowModal({ open, onClose, d, events }: Props) 
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const measuredRef = useRef({ width: 1600, height: 640, viewportWidth: 1200, viewportHeight: 680 });
 
-  const workflow = useMemo(() => deriveWorkflowState(d, events), [d, events]);
-  const selected = selectedNodeId ? workflow.nodesById.get(selectedNodeId) ?? null : null;
+  const workflow = useMemo(
+    () => (open ? deriveWorkflowState(d, events) : null),
+    [open, d, events],
+  );
+  const selected = selectedNodeId && workflow ? workflow.nodesById.get(selectedNodeId) ?? null : null;
 
   const handleMeasure = useCallback(
     (size: { width: number; height: number; viewportWidth: number; viewportHeight: number }) => {
@@ -78,7 +85,9 @@ export default function AuditWorkflowModal({ open, onClose, d, events }: Props) 
   };
 
   const st = d.state ?? {};
-  const pillSurface = alpha(theme.palette.background.paper, isDark ? 0.90 : 0.94);
+  const pillSurface = theme.palette.background.paper;
+
+  if (!open || !workflow) return null;
 
   return (
     <Dialog
@@ -197,27 +206,57 @@ export default function AuditWorkflowModal({ open, onClose, d, events }: Props) 
               py: 0.75,
               borderRadius: 99,
               bgcolor: pillSurface,
-              backdropFilter: "blur(8px)",
               border: 1,
               borderColor: "divider",
               pointerEvents: "auto",
             }}
           >
             {mode === "live" ? (
-              <Stack direction="row" spacing={1.5} alignItems="center">
-                {LIVE_LEGEND.map((item) => {
-                  const dotColor = item.colorKey === "disabled"
-                    ? theme.palette.text.disabled
-                    : theme.palette[item.colorKey].main;
-                  return (
-                    <Stack key={item.status} direction="row" spacing={0.55} alignItems="center">
-                      <Box sx={{ width: 8.5, height: 8.5, borderRadius: "50%", bgcolor: dotColor }} />
+              <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap>
+                <Stack direction="row" spacing={1.4} alignItems="center">
+                  <Stack direction="row" spacing={0.5} alignItems="center">
+                    <HubIcon sx={{ fontSize: 14, color: "secondary.main" }} />
+                    <Typography variant="caption" color="text.secondary" sx={{ fontSize: 11.2, fontWeight: 500 }}>Orchestrator</Typography>
+                  </Stack>
+                  <Stack direction="row" spacing={0.5} alignItems="center">
+                    <SmartToyOutlinedIcon sx={{ fontSize: 14, color: "primary.main" }} />
+                    <Typography variant="caption" color="text.secondary" sx={{ fontSize: 11.2, fontWeight: 500 }}>AI Agent</Typography>
+                  </Stack>
+                  <Stack direction="row" spacing={0.5} alignItems="center">
+                    <PersonOutlineIcon sx={{ fontSize: 14, color: "warning.main" }} />
+                    <Typography variant="caption" color="text.secondary" sx={{ fontSize: 11.2, fontWeight: 500 }}>Human Gate</Typography>
+                  </Stack>
+                </Stack>
+                <Divider orientation="vertical" flexItem sx={{ my: 0.2 }} />
+                <Stack direction="row" spacing={1.35} alignItems="center">
+                  {LIVE_LEGEND.map((item) => (
+                    <Stack key={item.status} direction="row" spacing={0.5} alignItems="center">
+                      {item.status === "running" ? (
+                        <Box
+                          component="span"
+                          sx={(t) => ({
+                            width: 8.5,
+                            height: 8.5,
+                            borderRadius: "50%",
+                            bgcolor: "info.main",
+                            boxShadow: `0 0 0 2px ${alpha(t.palette.info.main, 0.25)}`,
+                          })}
+                        />
+                      ) : item.status === "completed" ? (
+                        <CheckCircleIcon sx={{ fontSize: 13.5, color: "success.main" }} />
+                      ) : item.status === "waiting" ? (
+                        <ScheduleIcon sx={{ fontSize: 13.5, color: "warning.main" }} />
+                      ) : item.status === "blocked" ? (
+                        <ErrorIcon sx={{ fontSize: 13.5, color: "error.main" }} />
+                      ) : (
+                        <RadioButtonUncheckedIcon sx={{ fontSize: 12.5, color: "text.disabled" }} />
+                      )}
                       <Typography variant="caption" color="text.secondary" sx={{ fontSize: 11.2, fontWeight: 500 }}>
                         {item.label}
                       </Typography>
                     </Stack>
-                  );
-                })}
+                  ))}
+                </Stack>
               </Stack>
             ) : (
               <Stack direction="row" spacing={1.75} alignItems="center">
@@ -249,7 +288,6 @@ export default function AuditWorkflowModal({ open, onClose, d, events }: Props) 
               py: 0.4,
               borderRadius: 99,
               bgcolor: pillSurface,
-              backdropFilter: "blur(8px)",
               border: 1,
               borderColor: "divider",
               display: "flex",
