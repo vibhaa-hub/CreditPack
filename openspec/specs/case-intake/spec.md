@@ -49,3 +49,17 @@ The system SHALL list earlier cases for the same dealer, matched by registered n
 #### Scenario: Recency window unset
 - **WHEN** the dealer has two earlier cases and `recency_window_days` is null
 - **THEN** both cases are listed with owner, received time and types, and the window is reported as NOT CONFIGURED
+
+### Requirement: Checklist preservation
+For combined case types intake SHALL preserve the strongest DT-1 marker in the order R, C, N/A. The system SHALL return evaluated activity decisions separately.
+
+#### Scenario: Checklist preservation
+- **WHEN** types overlap
+- **THEN** retain the strongest DT-1 marker and publish decisions separately.
+
+### Requirement: Resolve missing registration
+When the company number is missing, the system SHALL accept only one eligible legal name match corroborated by registered address, otherwise request identification and block reuse.
+
+#### Scenario: Resolve missing registration
+- **WHEN** the company number is missing
+- **THEN** accept only one eligible legal name match corroborated by registered address, otherwise request identification and block reuse.

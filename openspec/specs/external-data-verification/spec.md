@@ -113,3 +113,17 @@ The reference recorded with the credit outcome SHALL be stored apart from the cr
 #### Scenario: Outcome recorded
 - **WHEN** the credit underwriter records outcome "approved with conditions" with reference "CR-1"
 - **THEN** the case shows reference CR-1 with the outcome, and the credit reference result is unchanged
+
+### Requirement: Relationship checks
+A conditional CRA SHALL require fresh assessment when the party roster changes, a prior assessment lacks its assessor, date or basis, or its outcome is high risk. A required CRA always requires a current assessment.
+
+#### Scenario: Relationship checks
+- **WHEN** CRA is conditional
+- **THEN** reuse only valid same-relationship evidence and require fresh CRA for changed scope.
+
+### Requirement: Public proxy sharing
+When eligible registry data already exists, the system SHALL share it with the public proxy while retaining its original date and independently refreshing required risk data.
+
+#### Scenario: Public proxy sharing
+- **WHEN** eligible registry data already exists
+- **THEN** share it with the public proxy while retaining its original date and independently refreshing required risk data.

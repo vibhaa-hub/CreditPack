@@ -66,3 +66,10 @@ Every draft, amendment and acceptance SHALL create a new, unchangeable version o
 #### Scenario: Amendment creates a version
 - **WHEN** the owner amends a section that is at version 1
 - **THEN** version 2 is stored with the human text, and the diff shows the change
+
+### Requirement: Security scope
+A security marker of N/A SHALL prevent drafting a security review while leaving independent ESG work available.
+
+#### Scenario: Security scope
+- **WHEN** security is N/A
+- **THEN** omit security work while retaining independent ESG review.

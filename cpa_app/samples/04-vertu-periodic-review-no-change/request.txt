@@ -1,0 +1,14 @@
+LIVE DT-1 TEST CASE (against completed baseline CASE-20261211-000001).
+Dealer: Vertu Motors plc, registered number 05984855.
+Registered address: Vertu House Fifth Avenue Business Park, Team Valley, Gateshead, Tyne & Wear, NE11 0XA, United Kingdom.
+Case types: periodic dealer credit review. Source: existing relationship. Owner: Jane Smith (Account Manager).
+Active directors (unchanged from approved baseline):
+- Robert Thomas Forrester (director)
+- Karen Anderson (director)
+- David Paul Crane (director)
+- Amanda Jane Cox (director)
+- David James Gillard (director)
+- Andrew Paul Goss (director)
+- Jonathan Mark Mewett (director)
+No change to borrowing, exposure, terms or pricing. Do not record a new lending request; existing approved terms and existing wholesale facility exposure (limit GBP 12,000,000, drawn GBP 9,600,000) remain unchanged.
+Please run the periodic dealer credit review up to the authorisation gate.

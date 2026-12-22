@@ -7,7 +7,7 @@ Makes sure every party to a case receives the KYC, AML, sanctions, identity and 
 ## Requirements
 
 ### Requirement: Mandatory check register
-The system SHALL derive the check register from the DT-1 checklist and all active parties (entity plus active directors, shareholders and UBOs, including omitted Companies House active individuals and excluding dismissed non-parties), one line set per party ID. When checks are R or C, each party SHALL need KYC, AML and sanctions, plus IDV for individuals. When media is R or C, each party SHALL need adverse media. When cra is R or C, the relationship SHALL need a CRA.
+The system SHALL derive the DT-1 register for all active parties (entity plus active directors, shareholders and UBOs, including omitted Companies House active individuals and excluding dismissed non-parties), one line set per party ID. When checks are R or C, each party SHALL have coverage for KYC, AML and sanctions, plus IDV for individuals. When media is R or C, each party SHALL have coverage for adverse media. When cra is R or C, the relationship SHALL have CRA coverage.
 
 #### Scenario: Individual director gets IDV
 - **WHEN** checks are marked R and the case has an individual director
@@ -152,3 +152,10 @@ Agents SHALL NOT record `manual: true` checks, and an agent-recorded `unavailabl
 #### Scenario: Active verified company gets automated KYC and AML while directors stay open
 - **WHEN** `P-0` is verified `active` on Companies House with matching entity details and no insolvency history, alongside directors `P-1..P-n`
 - **THEN** `P-0/kyc` and `P-0/aml` become `complete` (automated), while `kyc`, `aml`, and `idv` for every director `P-1..P-n` remain `open` awaiting manual human verification
+
+### Requirement: Conditional register coverage
+The register SHALL count current eligible evidence once, link to the original result and execute only outstanding checks. New hits and current-case results take precedence. Open hits still block submission.
+
+#### Scenario: Conditional register coverage
+- **WHEN** an unchanged party has eligible conditional results
+- **THEN** credit those register lines with provenance and run uncovered checks only. Open hits still block.

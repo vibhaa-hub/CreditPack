@@ -85,3 +85,10 @@ Each facility SHALL record its lending line, drawn amount, limit, as-at date and
 #### Scenario: Borrowing profile
 - **WHEN** two facilities are recorded
 - **THEN** the borrowing profile lists both, each with its utilisation display
+
+### Requirement: Financial scope
+Conditional financial analysis SHALL use eligible approved measures only in the absence of new statements and require fresh analysis when the evidence expires or changes.
+
+#### Scenario: Financial scope
+- **WHEN** financial analysis is conditional
+- **THEN** use eligible unchanged data or require fresh analysis when missing, stale or changed.

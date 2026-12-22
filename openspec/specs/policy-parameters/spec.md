@@ -43,3 +43,17 @@ The DT-1 checklist table SHALL be treated as a proposed baseline that still need
 #### Scenario: Checklist note
 - **WHEN** a checklist is built
 - **THEN** the response includes "DT-1 is PROPOSED, confirm per OQ-03"
+
+### Requirement: Evidence age
+Cross-case reuse SHALL require an explicit validity period for each evidence class, including KYC, AML and CRA. Calendar age runs from the original evidence date through the inclusive final day. Missing, invalid and future dates are ineligible.
+
+#### Scenario: Evidence age
+- **WHEN** a validity period is unset
+- **THEN** require fresh evidence. Configured age in calendar days includes the final day and excludes future dates.
+
+### Requirement: Registry reuse windows
+When an original registry retrieval is seven days old, the system SHALL apply both inclusive entity and party limits independently of the overall registry age. Missing limits prohibit reuse.
+
+#### Scenario: Registry reuse windows
+- **WHEN** an original registry retrieval is seven days old
+- **THEN** apply both inclusive entity and party limits independently of the overall registry age. Missing limits prohibit reuse.

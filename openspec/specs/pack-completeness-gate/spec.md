@@ -26,7 +26,7 @@ Submission SHALL be authorisable only on PASS or ADVISORY.
 Each gap and advisory SHALL carry its rule, its result (BLOCK or ADVISORY), a reason, and the corrective action a person must take.
 
 #### Scenario: Missing pricing authorisation
-- **WHEN** pricing has not been authorised
+- **WHEN** pricing has not been authorised and no valid unchanged terms confirmation applies
 - **THEN** an R1 gap reads "pricing and terms authorisation missing", with the action "obtain authorisation from the pricing authority"
 
 ### Requirement: R1 mandatory items
@@ -34,7 +34,7 @@ R1 SHALL block when any of the following is true:
 - the checklist is missing
 - required information is missing
 - a required narrative section is missing or empty
-- the lending request or pricing authorisation is missing
+- the lending request or pricing authorisation is missing without valid unchanged terms confirmation
 - pricing was authorised by its own preparer
 - a registry discrepancy is unresolved
 - a possible duplicate party is unresolved
@@ -113,3 +113,17 @@ When the registry record is unavailable and a manual registry verification is on
 #### Scenario: Old manual verification
 - **WHEN** registry validity is set to 90 days and the manual registry verification is dated 120 days before the gate runs
 - **THEN** R6 blocks with "registry record past validity"
+
+### Requirement: Applicable gaps
+The gate SHALL block unresolved obligations and credit valid evidence once per item. An unchanged terms confirmation satisfies both lending request and pricing requirements. N/A activities are excluded.
+
+#### Scenario: Applicable gaps
+- **WHEN** a conditional activity is evaluated
+- **THEN** block unresolved obligations and count eligible reuse or valid unchanged terms confirmation once. Exclude N/A obligations.
+
+### Requirement: Revalidate registry evidence
+When a prior approval or age limit no longer qualifies, the system SHALL block submission until the registry evidence is refreshed.
+
+#### Scenario: Revalidate registry evidence
+- **WHEN** a prior approval or age limit no longer qualifies
+- **THEN** block submission until the registry evidence is refreshed.

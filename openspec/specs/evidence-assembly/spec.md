@@ -47,7 +47,7 @@ A financial statement SHALL require a period end, a currency, an audited flag an
 - **THEN** only the second set of figures is held for that period
 
 ### Requirement: Information gaps against the checklist
-The system SHALL compare the captured information classes with the DT-1 checklist. It SHALL report as missing any required class not captured, and as conditional any class required only for changes (C) that is not captured. Consent and data-protection classes SHALL always be required. Low-confidence items and open information requests SHALL also be listed.
+The system SHALL compare the captured information classes with the DT-1 checklist. It SHALL report as missing any required class not captured, and as required any uncovered conditional class after evaluation, otherwise as conditional before evaluation. Consent and data-protection classes SHALL always be required. Low-confidence items and open information requests SHALL also be listed.
 
 #### Scenario: Consent always required
 - **WHEN** a case has no consent item, whatever its case types
@@ -61,7 +61,7 @@ A meeting or call note SHALL require an author and a discussion date. An informa
 - **THEN** no new request is created and the response says it was already requested
 
 ### Requirement: Registry comparison
-The system SHALL retrieve the Companies House record with its provider and date, compare supplied entity details, active directors and PSC/shareholders (normalising dates of birth at `YYYY-MM` precision), and reconcile supplied ownership to 100% within policy tolerance. Confirmed links require officer/PSC ID or exact normalised name plus `YYYY-MM` DOB; misspelled, shortened, name-only, or ambiguous names SHALL be stored as unresolved discrepancies with candidate records for an Onboarding Analyst to resolve.
+The system SHALL fetch Companies House data with provider and date, compare supplied entity details, active directors and PSC/shareholders (normalising dates of birth at `YYYY-MM` precision), and reconcile supplied ownership to 100% within policy tolerance. Confirmed links require officer/PSC ID or exact normalised name plus `YYYY-MM` DOB; misspelled, shortened, name-only, or ambiguous names SHALL be stored as unresolved discrepancies with candidate records for an Onboarding Analyst to resolve.
 
 #### Scenario: Director missing from registry
 - **WHEN** the dealer lists a director who is absent from the registry record
@@ -119,3 +119,17 @@ When the registry lookup is unavailable, the lookup SHALL say that the Onboardin
 #### Scenario: Lookup unavailable
 - **WHEN** the Companies House lookup returns unavailable
 - **THEN** the response names the manual registry verification as the way forward
+
+### Requirement: Conditional information
+After case registration, uncovered conditional information SHALL become required. Consent and data protection remain mandatory regardless of prior evidence.
+
+#### Scenario: Conditional information
+- **WHEN** a conditional item needs fresh evidence
+- **THEN** report missing information as required while retaining consent and data protection controls.
+
+### Requirement: Selective registry refresh
+When the verified roster changes, the system SHALL refresh the affected registry lists and preserve unrelated eligible evidence. Required work, expired records, risk and uncertainty require fresh verification.
+
+#### Scenario: Selective registry refresh
+- **WHEN** the verified roster changes
+- **THEN** refresh the affected registry lists and preserve unrelated eligible evidence. Required work, expired records, risk and uncertainty require fresh verification.

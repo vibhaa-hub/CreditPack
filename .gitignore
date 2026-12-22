@@ -45,3 +45,7 @@ Thumbs.db
 
 # generated architecture view (python -m cpa_agents.ldu.archmap --html)
 architecture_view*.html
+
+# Local Codex OpenSpec integration
+/.codex/skills/openspec*/
+/.codex/prompts/opsx-*.md

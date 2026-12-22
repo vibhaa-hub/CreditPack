@@ -8,7 +8,7 @@ Runs the specialist agents in a fixed, deterministic order in three workflows se
 
 ### Requirement: Three deterministic workflows
 The system SHALL provide three workflows. Order, parallelism and routing SHALL be fixed by the workflow graph, not chosen by a model.
-- **Preparation:** capture request, then intake, then entity → due diligence in parallel with documents → bureau, then gaps, lending request, financial analysis, parallel narrative drafting with the critic, validation, and a stop for humans.
+- **Preparation:** capture request, intake, entity then diligence in parallel with documents, join, bureau, gaps, lending request, financials, parallel drafts, critic, validation and human review.
 - **Submission:** gate check, then transmit or report blocked.
 - **Post-approval.**
 
@@ -66,3 +66,28 @@ The model SHALL be chosen by `CPA_MODEL` or a command-line override. Names with 
 #### Scenario: Mistral from .env
 - **WHEN** `CPA_MODEL=mistral/mistral-large-latest` and `MISTRAL_API_KEY` are set
 - **THEN** every agent uses that Mistral model through LiteLLM
+
+### Requirement: Execution controls
+In local and distributed workflows the same tool controls SHALL skip eligible covered checks and excluded security work while preserving ESG review.
+
+#### Scenario: Execution controls
+- **WHEN** work is covered or excluded
+- **THEN** prevent duplicate execution across local and distributed workers.
+
+### Requirement: Shared verification
+When document and entity work finish, the system SHALL run the consent-controlled bureau step with the registry result available.
+
+#### Scenario: Shared verification
+- **WHEN** document and entity work finish
+- **THEN** run the consent-controlled bureau step with the registry result available.
+
+### Requirement: Conditional registry execution order
+When both registry activities are conditional the system SHALL finalize registry verification once after party extraction and before screening, independent of model tool order.
+
+#### Scenario: Early or repeated request
+- **WHEN** the agent requests registry data before finishing the submission
+- **THEN** no provider call occurs until extraction finishes and the system evaluates the final roster against eligible history
+
+#### Scenario: Fully covered screening worker
+- **WHEN** every assigned check qualifies for reuse
+- **THEN** the system SHALL skip the worker model and audit the coverage while retaining other required work

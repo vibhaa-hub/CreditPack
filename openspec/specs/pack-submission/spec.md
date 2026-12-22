@@ -66,3 +66,10 @@ Once a pack is submitted:
 #### Scenario: Outcome before submission
 - **WHEN** an outcome is recorded on a case that has not been submitted
 - **THEN** it is refused with "the pack has not been submitted"
+
+### Requirement: Submission provenance
+The system SHALL revalidate the approved source and each decision at submission, invalidate stale authorisation and retain party identities, terms and evidence references with the immutable submitted version.
+
+#### Scenario: Submission provenance
+- **WHEN** a case is submitted
+- **THEN** revalidate decisions and preserve evidence, party identity and terms with the immutable submitted version.

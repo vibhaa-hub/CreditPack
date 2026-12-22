@@ -145,3 +145,17 @@ The Evidence tab SHALL let a case owner or Onboarding Analyst record an uploaded
 #### Scenario: Report shown
 - **WHEN** a credit report is recorded
 - **THEN** the credit reference section shows it as "recorded manually" with its provider and report date
+
+### Requirement: Decision visibility
+Case detail SHALL show markers, evaluated decisions, evidence dates, reasons and approved version references where available. Satisfied work SHALL cease to appear as pending.
+
+#### Scenario: Decision visibility
+- **WHEN** a user inspects a case
+- **THEN** show markers, reasons, evidence dates and source references and suppress satisfied tasks.
+
+### Requirement: Registry comparison details
+When a reviewer opens case details, the system SHALL display the original source, dates, submitted names, verified candidates, differences and decision reasons.
+
+#### Scenario: Registry comparison details
+- **WHEN** a reviewer opens case details
+- **THEN** display the original source, dates, submitted names, verified candidates, differences and decision reasons.

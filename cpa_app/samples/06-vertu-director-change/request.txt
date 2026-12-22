@@ -1,0 +1,16 @@
+LIVE DT-1 TEST CASE (against completed baseline CASE-20261211-000001).
+Dealer: Vertu Motors plc, registered number 05984855.
+Registered address: Vertu House Fifth Avenue Business Park, Team Valley, Gateshead, Tyne & Wear, NE11 0XA, United Kingdom.
+Case types: director or shareholder change. Source: existing relationship. Owner: Jane Smith (Account Manager).
+Existing directors remaining on the board:
+- Robert Thomas Forrester (director)
+- Karen Anderson (director)
+- David Paul Crane (director)
+- Amanda Jane Cox (director)
+- David James Gillard (director)
+- Andrew Paul Goss (director)
+- Jonathan Mark Mewett (director)
+Incoming director being added:
+- Claire Elizabeth Vance (director, born 1982-05, British)
+No change to borrowing, facility limit, exposure, terms or pricing. Do not record a new lending request; existing approved terms and wholesale facility exposure (limit GBP 12,000,000, drawn GBP 9,600,000) remain unchanged.
+Please prepare the director change pack up to the authorisation gate.

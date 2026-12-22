@@ -73,7 +73,7 @@ Only the case owner SHALL resolve a possible duplicate, as an audited human deci
 - **THEN** the merge is refused, naming the conflicting field
 
 ### Requirement: Registry identifiers come only from a confirmed link
-Recording a dealer-supplied party SHALL NOT accept a Companies House officer ID. A dealer-supplied party's officer ID and official registry name SHALL be set only by a confirmed registry link (matching name plus date of birth at `YYYY-MM` precision) or by an Onboarding Analyst's audited discrepancy resolution. Any differing dealer-supplied spelling SHALL be preserved as an alias so the comparison and audit trail retain what the dealer supplied.
+Dealer input SHALL NOT set officer IDs. A registry name or ID requires a verified name and birth month link, an audited analyst resolution or a previously verified link for a unique matching name and roles in a confirmed company. Preserve submitted spellings as aliases.
 
 #### Scenario: Officer ID offered when recording
 - **WHEN** a party is recorded with an officer ID
@@ -100,3 +100,17 @@ Each party compared against Companies House SHALL track whether its official nam
 #### Scenario: Dismissed non-party excluded from active roster
 - **WHEN** an Onboarding Analyst dismisses `P-3` as listed in error with a rationale
 - **THEN** `P-3` is marked dismissed in the audit trail and is excluded from mandatory check register lines
+
+### Requirement: Stable identity
+Cross-case identity matching SHALL require unique stable identifiers, matching names, roles and ownership details and matching birth month for individuals. Names alone, unresolved identities and ambiguous matches cannot justify reuse.
+
+#### Scenario: Stable identity
+- **WHEN** a director joins
+- **THEN** compare unique verified identifiers and identity attributes and require fresh checks for unmatched or changed people.
+
+### Requirement: Names-only comparison
+When a current name matches a unique approved party in the same role, the system SHALL carry the verified identity as historical evidence only within a confirmed company and show conflicts, omissions and unresolved UBOs for review.
+
+#### Scenario: Names-only comparison
+- **WHEN** a current name matches a unique approved party in the same role
+- **THEN** carry the verified identity as historical evidence only within a confirmed company and show conflicts, omissions and unresolved UBOs for review.
