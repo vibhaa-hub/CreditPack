@@ -10,11 +10,20 @@ def assemble_pack(state: dict) -> dict:
     """Build the pack content from case state. Only pack material is included: no agent
     summaries, pending-human lists or other working keys."""
     sections = state.get("sections") or {}
+    if (state.get("checklist") or {}).get("security") == "N/A":
+        sections = {k: v for k, v in sections.items() if k != "security_review"}
     return {
         "schema": PACK_SCHEMA,
         "header": {k: state.get(k) for k in _HEADER},
+        "parties": state.get("parties") or [],
+        "cra": state.get("cra"),
+        "applicability": state.get("applicability"),
+        "terms_confirmation": state.get("terms_confirmation"),
+        "financial_statements": state.get("financial_statements"),
+        "facilities": state.get("facilities"),
         "checklist": state.get("checklist"),
         "information": state.get("info_items") or [],
+        "credit_reference": state.get("credit_reference"),
         "registry_record": state.get("registry_record"),
         "verifications": state.get("verifications") or [],
         "checks": state.get("checks") or [],

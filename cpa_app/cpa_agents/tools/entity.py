@@ -12,7 +12,8 @@ from ..rules.registry import (
     official_record_for_officer_id,
     reconcile_ownership,
 )
-from ._common import S, append, need_case, policy, today
+from ._common import S, append, get_store, need_case, policy, today
+from ..rules import applicability as dt, registry_reuse as reuse
 
 ROLES = ("director", "shareholder", "ubo")
 
@@ -84,6 +85,9 @@ def record_party(name: str, role: str, tool_context: ToolContext, source: str = 
         for k in ("dob", "nationality", "address", "company_number"):
             if cand.get(k) and not p.get(k):
                 p[k] = cand[k]
+        for origin in ("history_fields", "registry_fields"):
+            if origin in p:
+                p[origin] = [k for k in p[origin] if not cand.get(k) and not (k == "pct" and ownership_pct is not None)]
         if ownership_pct is not None:
             p["pct"] = ownership_pct
         if individual is not None:
@@ -168,6 +172,65 @@ def companies_house_lookup(registered_number: str, tool_context: ToolContext) ->
       and an unresolved blocking registry discrepancy so non-existent/fictional companies never pass silently.
     - When unconfigured or unreachable, returns `'unavailable'` (manual alternative needed, REQ-092)."""
     st = S(tool_context)
+    if conditional_registry(st) and st.get("registered_number") and (
+        getattr(tool_context, "agent_name", None) == "entity_structure_agent"
+        or (not reuse.roster(st) and dt.historical_source(st, get_store(), today()))
+    ):
+        if registered_number and registered_number.strip().upper() != st["registered_number"]:
+            return {"status": "unavailable", "message": "supplied registration differs from this case"}
+        st["temp:registry_pending"] = True
+        return deferred_registry()
+    return _lookup(registered_number, st)
+
+
+def conditional_registry(st):
+    markers = st.get("checklist") or {}
+    return bool(st.get("dt1_version") and markers.get("entity") == markers.get("parties") == "C")
+
+
+def deferred_registry():
+    return {"status": "deferred", "message": "Finish recording submitted parties. Registry comparison runs "
+            "automatically after extraction. Do not retry or record verification."}
+
+
+def _lookup(registered_number, st):
+    st["temp:registry_pending"] = False
+    if st.get("dt1_version"):
+        number = st.get("registered_number")
+        if number and registered_number and registered_number.strip().upper() != number:
+            return {"status": "unavailable", "message": "supplied registration differs from this case"}
+        if not number:
+            return {"status": "blocked", "message": "confirm the case company number first"}
+        registered_number = number
+        # Remove previously inherited fields before a rerun. Only the original submission is evidence.
+        if st.get("registry_decision"):
+            cleaned = []
+            for row in st.get("parties") or []:
+                p = dict(row)
+                for key in p.pop("history_fields", []) + p.pop("registry_fields", []):
+                    if not p.get("resolved_by_analyst"):
+                        p.pop(key, None)
+                cleaned.append(p)
+            st["parties"] = cleaned
+        decision, previous, rows = reuse.preflight(st, get_store(), policy(), today())
+        if previous and decision["scopes"]:
+            partial = adapters.lookup("companies_house", registered_number=number, scopes=decision["scopes"])
+            data = partial.get("record") or {}
+            if all(isinstance(data.get(key), list) for key in decision["scopes"]):
+                keys = set(decision["scopes"])
+                if "officers" in keys:
+                    keys.add("directors")
+                previous = {**previous, **{k: data[k] for k in keys if k in data}}
+                decision["refreshed"] = today()
+            else:
+                previous = None
+                decision = dict(action="FULL", reason="targeted retrieval failed", differences=decision["differences"])
+        if previous:
+            st["parties"] = rows
+            st["registry_record"] = previous
+            st["registry_decision"] = {**decision, "roster": reuse.signature(st)}
+            return {"status": "ok", "record": previous, "decision": decision}
+        st["registry_decision"] = decision
     res = adapters.lookup("companies_house", registered_number=registered_number)
     provider = res.get("provider") or "Companies House"
     rec = res.get("record")
@@ -205,7 +268,29 @@ def compare_with_registry(tool_context: ToolContext) -> dict:
     st = S(tool_context)
     if err := need_case(st):
         return err
+    if conditional_registry(st):
+        if getattr(tool_context, "agent_name", None) == "entity_structure_agent":
+            return deferred_registry()
+        if st.get("temp:registry_pending"):
+            if not reuse.roster(st):
+                return deferred_registry()
+            return finalize_registry(st)
+    return _compare(st)
+
+
+def finalize_registry(st):
+    """Resolve once against the final case roster, even if the model omitted both tools."""
+    result = _lookup(st.get("registered_number") or "", st)
+    if result["status"] != "ok":
+        return result
+    return _compare(st)
+
+
+def _compare(st):
     reg = st.get("registry_record") or {}
+    evidence = st.get("registry_decision") or {}
+    if evidence.get("source") and evidence.get("roster") != reuse.signature(st):
+        return {"status": "blocked", "message": "submitted parties changed, run companies_house_lookup again"}
     parties = [dict(p) for p in st.get("parties") or []]
     dealer_parties = [p for p in parties if p.get("source") != "Companies House" and not p.get("dismissed")]
     shareholders = [p for p in dealer_parties if "shareholder" in (p.get("roles") or [])]
@@ -226,7 +311,14 @@ def compare_with_registry(tool_context: ToolContext) -> dict:
     supplied = {"entity": {"name": st.get("dealer_name"), "registered_number": st.get("registered_number")},
                 "directors": [p for p in dealer_parties if "director" in (p.get("roles") or [])],
                 "shareholders": shareholders}
+    if st.get("registered_address"):
+        supplied["entity"]["registered_address"] = st["registered_address"]
+    decision = dict(st.get("registry_decision") or {})
+    if decision and not decision.get("compared"):
+        reuse.confirm_fresh_directors(st, dealer_parties, reg, decision, get_store(), today())
     res = compare_all(supplied, reg, policy())
+    if decision:
+        reuse.review_ownership(dealer_parties, reg, decision, res)
     for p in parties:
         if p.get("dismissed"):
             continue
@@ -302,6 +394,8 @@ def compare_with_registry(tool_context: ToolContext) -> dict:
     st["parties"] = parties
     st["registry_discrepancies"] = carry_resolutions(st.get("registry_discrepancies"), enriched_disc)
     st["ownership"] = res["ownership"]
+    if decision:
+        st["registry_decision"] = {**decision, "compared": True, "roster": reuse.signature(st)}
     return {"status": "ok", **{k: v for k, v in res.items() if k != "unmatched_registry_individuals"}}
 
 
@@ -309,6 +403,8 @@ def record_verification(party_id: str, outcome: str, evidence_ref: str, tool_con
     """Record a verification outcome for one party, by party_id (P-0 is the dealer entity).
     Evidence is mandatory (REQ-024)."""
     st = S(tool_context)
+    if conditional_registry(st) and getattr(tool_context, "agent_name", None) == "entity_structure_agent":
+        return deferred_registry()
     if not evidence_ref:
         return {"status": "error", "message": "evidence required"}
     p = P.find(st, party_id)

@@ -99,10 +99,20 @@ def compare_people(role: str, supplied: list[dict], registry: list) -> tuple[lis
         if p.get("dismissed"):
             continue
         pid = p.get("party_id")
-        if p.get("ch_officer_id"):
+        # One person may have distinct officer and PSC identifiers. Link each role
+        # independently using its unique name and DOB when carrying a prior dual role.
+        inherited_dual = ("history_fields" in p and len(p.get("roles") or []) > 1 and p.get("dob")
+                          and not any(o.get("officer_id") == p.get("ch_officer_id") for o in reg))
+        if p.get("ch_officer_id") and not inherited_dual:
             o = next((o for o in reg if o.get("officer_id") and
                       str(o["officer_id"]).upper() == str(p["ch_officer_id"]).upper()), None)
             if o:
+                if "history_fields" in p and (
+                        norm_name(p["name"]) != norm_name(o.get("name"))
+                        or (o.get("dob") and norm_ym(p.get("dob")) != norm_ym(o["dob"]))):
+                    disc("registry identity differs from approved party", p, o)
+                    accounted.add(id(o))
+                    continue
                 if pid:
                     links[pid] = o["officer_id"]
                 accounted.add(id(o))

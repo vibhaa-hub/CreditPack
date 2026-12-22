@@ -28,7 +28,24 @@ def credit_reference_lookup(tool_context: ToolContext) -> dict:
                 "message": "a credit report recorded by a person is on file; it is not replaced by a lookup"}
     if not any(i.get("info_class") == "consent" for i in st.get("info_items") or []):
         return {"status": "blocked", "message": "no consent to searches on file (REQ-012): search not performed"}
-    res = adapters.lookup("credit_reference", registered_number=st.get("registered_number") or "")
+    from ..rules.applicability import validity
+    number = st.get("registered_number") or ""
+    if not number and st.get("registration_resolution"):
+        return {"status": "blocked", "message": "confirm company number first"}
+    reg = st.get("registry_record") or {}
+    params = {}
+    if (st.get("registry_decision") or {}).get("source"):
+        from ..rules.applicability import resolve
+        if resolve(st, policy(), today())["registry"]["invalid"]:
+            return {"status": "blocked", "message": "refresh registry evidence before using public indicators"}
+    if (number and (reg.get("entity") or {}).get("registered_number") == number
+            and reg.get("status") and (reg.get("retrieved") == today() or
+                validity(reg.get("retrieved"), "credit_reference_result", policy(), today()) == "current")):
+        # Do not forward personal information to the credit provider.
+        params["registry"] = {k: reg[k] for k in ("status", "accounts_overdue", "confirmation_statement_overdue",
+                              "has_insolvency_history", "insolvency_cases", "charges", "retrieved") if k in reg}
+        params["registry"]["entity"] = {"registered_number": number}
+    res = adapters.lookup("credit_reference", registered_number=number, **params)
     rec = res.get("record")
     if not rec:
         return {"status": "unavailable",

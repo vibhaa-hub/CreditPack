@@ -5,8 +5,8 @@ gate is the end of a run; the next run starts from persisted session state.
 preparation:
   START -> capture_request -> intake_classifier_agent
         -> [ entity_structure_agent -> due_diligence(sanctions || identity || adverse_media -> merge -> dd_summary_agent) ]
-        || [ document_ingestion_agent -> bureau_external_agent ]
-        -> evidence_join -> merge_evidence -> gap_consolidator_agent -> pack_request_agent -> financial_analysis_agent
+        || [ document_ingestion_agent ]
+        -> evidence_join -> bureau_external_agent -> merge_evidence -> gap_consolidator_agent -> pack_request_agent -> financial_analysis_agent
         -> narrative_drafting(background || management || conduct || security_esg -> merge -> critic)
         -> pack_validation_agent -> await_humans
 submission:     START -> submission_gate --pass--> pack_transmit_agent ; --blocked--> report_blocked
@@ -53,6 +53,13 @@ def merge_drafts(ctx: Context):
 
 def merge_evidence(ctx: Context):
     _merge(ctx, "merge_evidence")
+    from ..rules.applicability import resolve
+    st = merged_view(ctx.state)
+    if st.get("dt1_version"):
+        assessment = resolve(st, load_policy(), date.today().isoformat())
+        ctx.state["applicability"] = assessment
+        ctx.state["activity_decisions"] = assessment["activities"]
+        audit_system(ctx, "dt1_decisions", assessment)
 
 
 def await_humans(ctx: Context):
@@ -68,6 +75,13 @@ def submission_gate(ctx: Context):
     st = merged_view(ctx.state)
     res = evaluate(st, load_policy(), date.today().isoformat())
     ok = res["submission_may_be_authorised"] and bool(st.get("submission_authorised_by"))
+    from ..rules.applicability import fingerprint
+    if st.get("submission_authorised_by") and st.get("dt1_version") and st.get("authorised_decisions") != fingerprint(res["applicability"]):
+        ok = False
+        ctx.state["submission_authorised_by"] = None
+    if st.get("applicability") != res["applicability"]:
+        ctx.state["applicability"] = res["applicability"]
+        audit_system(ctx, "dt1_decisions", res["applicability"])
     ctx.state["gate_status"] = "PASS" if res["submission_may_be_authorised"] else "BLOCKED"
     ctx.state["gate_result"] = {k: res[k] for k in ("result", "deciding_rule", "gaps", "advisories", "completeness",
                                                     "mandatory_items", "policy_version", "as_at")}
@@ -104,8 +118,8 @@ def build_workflows(llm=None, dispatch=None) -> dict:
     preparation = Workflow(name="cpa_preparation", edges=[
         (START, capture_request, a["intake_classifier_agent"], (a["entity_structure_agent"], a["document_ingestion_agent"])),
         (a["entity_structure_agent"], due_diligence, evidence_join),
-        (a["document_ingestion_agent"], a["bureau_external_agent"], evidence_join),
-        (evidence_join, merge_evidence, a["gap_consolidator_agent"], a["pack_request_agent"], a["financial_analysis_agent"],
+        (a["document_ingestion_agent"], evidence_join),
+        (evidence_join, a["bureau_external_agent"], merge_evidence, a["gap_consolidator_agent"], a["pack_request_agent"], a["financial_analysis_agent"],
          narrative_drafting, a["pack_validation_agent"], await_humans),
     ])
     submission = Workflow(name="cpa_submission", edges=[

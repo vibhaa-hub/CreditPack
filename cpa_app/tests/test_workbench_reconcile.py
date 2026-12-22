@@ -29,7 +29,10 @@ def test_difference_listed_waits_on_owner_and_is_explained(app):
     d = detail(am, sid)
     item = next(r for r in d["reconciliation"] if r["kind"] == "version")
     assert item["severity"] == "BLOCK" and item["explained"] is None
-    assert any("Explain financial difference" in w["item"] and w["role"] == "account_manager" for w in d["waiting"])
+    title = "Compare net profit across account versions (31 December 2025)"
+    assert item["review"]["title"] == title
+    assert any(w["item"] == title for w in am.get("/api/queue").json()["items"])
+    assert any(w["item"] == title and w["role"] == "account_manager" for w in d["waiting"])
     assert any(g["rule"] == "R5" and g.get("item") == item["key"] for g in d["gate"]["gaps"])
     pre = d["prereq"][f"rec:{item['key']}"]
 
@@ -49,5 +52,29 @@ def test_difference_listed_waits_on_owner_and_is_explained(app):
     again = next(r for r in d["reconciliation"] if r["key"] == item["key"])
     assert again["explained"]["by"].startswith("Jane Smith")
     assert not any(g["rule"] == "R5" for g in d["gate"]["gaps"])
-    assert not any("Explain financial difference" in w["item"] for w in d["waiting"])
+    assert not any(w["item"] == title for w in d["waiting"])
+    assert not any(w["item"] == title for w in am.get("/api/queue").json()["items"])
     assert any("financial difference explained" in str(e) for e in get_store().events(sid))      # audited
+
+def test_dealer_borrowing_review():
+    from workbench.app import waiting_on
+    version = {**VERSIONS[0], "basis": "dealer_stated", "figures": {"total_borrowings": 5000}}
+    tasks = waiting_on({"financial_statement_versions": [version]})
+    assert tasks == [{"item": "Review the dealer's borrowing amount (31 December 2025)",
+                      "role": "account_manager", "tab": "analysis"}]
+
+
+def test_request_only_borrowing_notice_tracks_uploads():
+    from workbench.app import waiting_on
+    version = {**VERSIONS[0], "basis": "dealer_stated", "source": "Request text, CASE-A",
+               "figures": {"total_borrowings": 9600000}}
+    state = {"financial_statement_versions": [version], "request_text": "Limit GBP 12,000,000, drawn GBP 9,600,000",
+             "documents": []}
+    title = waiting_on(state)[0]["item"]
+    assert "9,600,000" in title and "without supporting documents" in title
+    assert "12,000,000" not in title
+    state["documents"].append({"doc_id": "statement"})
+    assert "without supporting documents" not in waiting_on(state)[0]["item"]
+    state["documents"] = []
+    version["source"] = "statement"
+    assert "without supporting documents" not in waiting_on(state)[0]["item"]

@@ -9,6 +9,7 @@ from google.adk.tools import ToolContext
 from ..extract import reading as R
 from ..extract.structured import cell as extract_cell
 from ..ldu.services import extraction
+from ..rules import applicability as dt1
 from ..rules import financials as fin
 from ..rules import reconcile as rec
 from ..rules.gate import ALWAYS_INFO, INFO_FOR_ACTIVITY
@@ -317,6 +318,7 @@ def list_info_gaps(tool_context: ToolContext) -> dict:
     checklist = st.get("checklist")
     if not checklist:
         return {"status": "error", "message": "build the requirement checklist first"}
+    checklist = dt1.effective(st, dt1.resolve(st, policy(), today()))
     items = st.get("info_items") or []
     have = {i["info_class"] for i in items}
     required, conditional = set(ALWAYS_INFO), set()

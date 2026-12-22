@@ -5,6 +5,7 @@ from .policy import NOT_CONFIGURED, Policy
 
 # DT-5: information class -> action when the validity period is exceeded
 DT5 = {
+    "kyc": "Re-perform", "aml": "Re-perform", "cra": "Re-perform",
     "registry_result": "Flag stale; refresh or authorised exception",
     "credit_reference_result": "Flag stale; refresh or authorised exception",
     "sanctions_screening": "Re-screen",

@@ -5,16 +5,24 @@
 #   python -m cpa_agents.rules.check_policy cpa_agents/policy.yaml
 # The file is read on every evaluation, so a saved change applies to the next one without a restart.
 # A file that fails the check stops the services starting and makes evaluations fail, never guess.
-version: "0.2-unset"
+version: "0.3-dt1-demo"
 owner: "TBC (Credit policy / Financial Crime Compliance)"
 
 validity_days:            # DT-5, OQ-06: maximum age of information before it is stale
-  registry_result: null           # Companies House
-  credit_reference_result: null   # Experian, Equifax
-  sanctions_screening: null
-  idv_result: null
-  adverse_media: null
-  financial_statements: null
+  # DT-1 manual testing only. Replace with approved periods before production use.
+  # The 0.3-dt1-demo registry windows are in registry-policy.yaml for compatibility
+  # with older services. After upgrading, uncomment to override (null disables).
+  # entity_verification: 7
+  # party_verification: 7
+  kyc: 365
+  aml: 180
+  cra: 180
+  registry_result: 90
+  credit_reference_result: 90
+  sanctions_screening: 30
+  idv_result: 365
+  adverse_media: 30
+  financial_statements: 365
 
 review_cadence:           # DT-4, OQ-05: dealer risk profile / lifecycle stage set -> months
   # set_A: 1

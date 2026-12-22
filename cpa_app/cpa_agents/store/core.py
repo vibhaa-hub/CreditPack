@@ -89,6 +89,11 @@ class Store:
             r = c.execute(select(cases).where(cases.c.case_id == case_id)).mappings().first()
         return dict(r) if r else None
 
+    def registered_companies(self):
+        """Candidate names and numbers only. Never select an approval on name alone."""
+        with self.engine.connect() as conn:
+            return conn.execute(select(cases.c.dealer_name, cases.c.registered_number).distinct()).all()
+
     def cases_for_dealer(self, registered_number: str | None, dealer_name: str | None) -> list[dict]:
         """Every case for the same dealer (registered number, else exact name), newest first (REQ-006)."""
         cond = []
@@ -202,6 +207,19 @@ class Store:
             rows = c.execute(select(pack_versions).where(pack_versions.c.case_id == case_id)
                              .order_by(pack_versions.c.version)).mappings().all()
         return [dict(r) for r in rows]
+
+    def submitted_pack(self, case_id, receipt):
+        """A changed pack needs a new submission and approval before it can supply evidence."""
+        with self.engine.connect() as conn:
+            latest = select(func.max(pack_versions.c.version)).where(
+                pack_versions.c.case_id == case_id).scalar_subquery().correlate(None)
+            row = conn.execute(select(pack_versions).join(
+                submissions, submissions.c.pack_version_id == pack_versions.c.id).where(
+                submissions.c.id == receipt.get("submission_id"), submissions.c.case_id == case_id,
+                pack_versions.c.case_id == case_id, pack_versions.c.version == latest,
+                pack_versions.c.version == receipt.get("pack_version"))).mappings().first()
+        if row and row["sha256"] == receipt.get("sha256") == sha256(canonical(row["content"])):
+            return row["content"]
 
     def record_submission(self, case_id: str, pack_version_id: int, authorised_by: str,
                           receipt_ref: str) -> int:

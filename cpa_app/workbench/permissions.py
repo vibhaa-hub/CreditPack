@@ -25,6 +25,7 @@ ACTIONS = {
     "resolve_duplicate_party": CASE_OWNERS,
     "explain_difference": CASE_OWNERS,
     "review_section": CASE_OWNERS,
+    "confirm_terms": CASE_OWNERS,
     "authorise_submission": CASE_OWNERS,
     "run_submission": CASE_OWNERS,
     "disposition_hit": ("financial_crime_analyst",),
@@ -46,7 +47,7 @@ ACTIONS = {
 # actions that change the pack's content: Credit must stay independent of preparation (REQ-088)
 PACK_EDITS = {"create_case", "upload_document", "run_preparation", "add_note", "resolve_discrepancy", "explain_difference",
               "resolve_duplicate_party",
-              "review_section", "authorise_submission", "run_submission", "record_manual_check", "record_credit_report",
+              "review_section", "confirm_terms", "authorise_submission", "run_submission", "record_manual_check", "record_credit_report",
               "record_registry_verification", "record_consent",
               "authorise_pricing", "authorise_exception", "resolve_query"}
 
@@ -86,7 +87,7 @@ def can(user: dict | None, action: str, case: dict | None = None) -> Decision:
         return Decision(False, "Credit cannot prepare or edit the pack (REQ-088)",
                         "a case owner or authorised role must act")
     case = case or {}
-    if action == "authorise_submission":
+    if action in ("authorise_submission", "confirm_terms"):
         owner = _person(case.get("owner"))
         if owner and _name(user) != owner:
             return Decision(False, f"only the accountable owner {case.get('owner')} may authorise submission (BR-E01)",

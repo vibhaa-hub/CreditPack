@@ -28,6 +28,7 @@ Assemble a decision-ready pack, stop it if it is not complete or controlled, and
 - `list_credit_queries`: queries from Credit with owner and status
 
 ## Sub-agent: lending_request
+For conditional request scope with no proposed lending change, do not invent a loan or request pricing. Report the owner confirmation task if available, otherwise request approved terms or a real proposal. Stop this step. For any change follow the steps below.
 Runs straight after evidence assembly, so Financial Analysis can use the request.
 1. Record the lending request exactly as requested with `record_lending_request`. If pricing figures were not supplied, record "not supplied" and do not invent any.
 2. Include request-type-specific content: acquisition impact, disposal effect, persons changed, or current exposure for increased borrowing (REQ-059).

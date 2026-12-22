@@ -1,6 +1,7 @@
 """Agent mesh end to end with scripted models: structure, parallel branches, partition merges,
 gate routing, human decisions and replay (agent-mesh tasks 3.3, 4.1-4.4)."""
 import asyncio
+from datetime import date
 
 import pytest
 from google.adk.runners import Runner
@@ -142,7 +143,8 @@ def test_submission_blocked_then_passes_after_humans(mesh, store):
         blocked = await _run(wf["submission"], sessions, "m2", "transmit")
         sections = {k: {**v, "reviewed": True} for k, v in st["sections"].items()}
         await record_human_decision(sessions, APP, USER, "m2", "Jane Smith", {
-            "cra_recorded_by": "analyst-7", "pricing_authorised_by": "pricing-committee-2",
+            "cra_recorded_by": "analyst-7", "cra": {"date": date.today().isoformat(), "outcome": "low", "basis": "review"},
+            "pricing_authorised_by": "pricing-committee-2",
             "sections": sections, "submission_authorised_by": "Jane Smith"}, "humans acted")
         done = await _run(wf["submission"], sessions, "m2", "transmit")
         return blocked, done

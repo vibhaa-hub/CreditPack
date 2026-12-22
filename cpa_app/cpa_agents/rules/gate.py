@@ -6,7 +6,7 @@ import re
 from datetime import date
 
 from . import checks as ch
-from . import reconcile
+from . import reconcile, applicability as dt1
 from .calculations import pack_completeness
 from .language import find_decision_language
 from .policy import NOT_CONFIGURED, Policy
@@ -208,7 +208,18 @@ def evaluate(state: dict, policy: Policy, as_at: str | None = None) -> dict:
 
     # ---- R1 mandatory section or field missing ----
     have = {i.get("info_class") for i in state.get("info_items") or []}
-    req_info, cond_info = _required_info(checklist)
+    assessment = dt1.resolve(state, policy, as_at)
+    if state.get("reused_measures") and assessment["activities"].get("financial", {}).get("measures") != state.get("measures"):
+        gaps.append(_gap("R1", "approved financial evidence changed", "refresh financial analysis"))
+    registry = assessment.get("registry") or {}
+    if registry.get("invalid"):
+        gaps.append(_gap("R1", registry["invalid"], "refresh registry verification before submission"))
+    if state.get("registration_resolution") and not state.get("registered_number"):
+        gaps.append(_gap("R1", "company number unresolved", "obtain the company number and rerun intake"))
+    if registry.get("action") and not registry.get("compared") and (state.get("registry_record") or {}).get("entity"):
+        gaps.append(_gap("R1", "registry comparison pending", "compare all submitted parties"))
+    confirmed = assessment["activities"].get("request", {}).get("decision") == "CONFIRMED"
+    req_info, cond_info = _required_info(dt1.effective(state, assessment))
     for cls in sorted(req_info):
         total += 1
         if cls in have:
@@ -221,6 +232,8 @@ def evaluate(state: dict, policy: Policy, as_at: str | None = None) -> dict:
         advisories.append(_gap("R7", f"conditional information not captured: {cls}",
                                "confirm it is unchanged since the last case or refresh it", "ADVISORY"))
     sections = state.get("sections") or {}
+    if checklist.get("security") == "N/A":
+        sections = {k: v for k, v in sections.items() if k != SECURITY_SECTION}
     for s in required_sections(checklist) if checklist else []:
         total += 1
         if s in sections and (sections[s].get("text") or "").strip():
@@ -236,7 +249,7 @@ def evaluate(state: dict, policy: Policy, as_at: str | None = None) -> dict:
                               ("pricing_authorised_by", "pricing and terms authorisation",
                                "obtain authorisation from the pricing authority (REQ-058)")):
         total += 1
-        if state.get(key):
+        if confirmed or state.get(key):
             done += 1
         else:
             gaps.append(_gap("R1", f"{what} missing", action))
@@ -261,10 +274,7 @@ def evaluate(state: dict, policy: Policy, as_at: str | None = None) -> dict:
                          "obtain authorisation from a different authorised role"))
 
     # ---- R2 mandatory check outstanding ----
-    parties = ch.parties_from_state(state)
-    register = ch.mandatory_register(checklist, parties)
-    status = ch.register_status(register, state.get("checks") or [], state.get("hits_open") or [],
-                                as_at, policy, bool(state.get("cra_recorded_by")))
+    status = dt1.register_status(state, policy, as_at, assessment) if checklist else []
     for line in status:
         total += 1
         if line["status"] == "complete":
@@ -438,4 +448,4 @@ def evaluate(state: dict, policy: Policy, as_at: str | None = None) -> dict:
             "submission_may_be_authorised": result in ("PASS", "ADVISORY"),
             "gaps": blocking, "advisories": advisories,
             "completeness": completeness.as_dict(), "mandatory_items": {"complete": done, "applicable": total},
-            "check_register": status, "policy_version": policy.version, "as_at": as_at}
+            "applicability": assessment, "check_register": status, "policy_version": policy.version, "as_at": as_at}

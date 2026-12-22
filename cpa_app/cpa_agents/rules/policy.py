@@ -57,7 +57,7 @@ class PolicyError(ValueError):
 # The shape of each parameter. A new parameter is added here together with the code that reads it,
 # so a misspelt key in the file is reported instead of silently read as NOT CONFIGURED.
 _VALIDITY_CLASSES = ("registry_result", "credit_reference_result", "sanctions_screening", "idv_result",
-                     "adverse_media", "financial_statements")
+                     "adverse_media", "financial_statements", "kyc", "aml", "cra", "entity_verification", "party_verification")
 _TOLERANCES = ("cashflow_reconciliation_amount", "ownership_percentage_points", "reconciliation_amount",
                "reconciliation_pct")
 _TOP_LEVEL = ("version", "owner", "validity_days", "review_cadence", "tolerances", "financial_basis_precedence",
@@ -130,6 +130,20 @@ def load_policy(path: str | os.PathLike | None = None) -> Policy:
     except yaml.YAMLError as e:
         raise PolicyError(p, [f"not valid YAML: {e}"]) from e
     data = {} if data is None else data
+    # The existing live-mounted policy is also read by pre-upgrade workers.
+    # Only the named demo profile imports this companion. Explicit null wins.
+    if isinstance(data, dict) and data.get("version") == "0.3-dt1-demo" and isinstance(data.get("validity_days"), dict):
+        companion = p.with_name("registry-policy.yaml")
+        if not companion.exists() and p == Path("/config/policy.yaml"):
+            companion = DEFAULT_FILE.with_name("registry-policy.yaml")
+        if companion.is_file():
+            try:
+                windows = yaml.safe_load(companion.read_text(encoding="utf-8"))
+            except (OSError, yaml.YAMLError) as e:
+                raise PolicyError(companion, [str(e)]) from e
+            if not isinstance(windows, dict) or set(windows) - {"entity_verification", "party_verification"}:
+                raise PolicyError(companion, ["expected entity_verification and party_verification days"])
+            data["validity_days"] = {**windows, **data["validity_days"]}
     problems = validate(data)
     if problems:
         raise PolicyError(p, problems)

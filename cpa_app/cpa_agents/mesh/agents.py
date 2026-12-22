@@ -6,7 +6,7 @@ import os
 from google.adk.agents import Agent
 
 from ..tools import BY_SPECIALIST
-from .callbacks import audit_after_agent, audit_after_tool, audit_before_tool
+from .callbacks import SCREENING, audit_after_agent, audit_after_tool, audit_before_tool, plan_screening
 from .instructions import instruction_for
 
 MODEL_NAME = os.getenv("CPA_MODEL", "gemini-2.5-flash")
@@ -48,6 +48,7 @@ def specialist(name: str, skill: str, tools: str, reads: tuple, section: str | N
         name=name, model=m, description=desc[:1000],
         instruction=instruction_for(skill, section, reads),
         tools=list(BY_SPECIALIST[tools]), output_key=f"{name}_summary",
+        before_agent_callback=plan_screening if name in SCREENING else None,
         before_tool_callback=audit_before_tool, after_tool_callback=audit_after_tool,
         after_agent_callback=audit_after_agent)
 
@@ -82,12 +83,12 @@ def build(llm=None) -> dict:
                                        HEADER + ("checklist", "info_requests", "check_register", "registry_discrepancies",
                                                  "unreadable_documents"), llm=llm)
     a["pack_request_agent"] = specialist("pack_request_agent", "cpa-pack-assembly", "pack_assembly",
-                                   ("request_text",) + HEADER + ("lending_request",), section="lending_request", llm=llm)
+                                   ("request_text",) + HEADER + ("checklist", "activity_decisions", "lending_request"), section="lending_request", llm=llm)
     a["financial_analysis_agent"] = specialist("financial_analysis_agent", "cpa-financial-analysis", "financial_analysis",
-                                         ("request_text",) + HEADER + ("documents", "financial_statements", "facilities",
+                                         ("request_text",) + HEADER + ("checklist", "activity_decisions", "documents", "financial_statements", "facilities",
                                                                        "security", "lending_request", "measures",
                                                                        "difference_explanations"), llm=llm)
-    narrative_reads = HEADER + ("parties", "registry_record", "registry_verification", "verifications", "ownership", "related_cases", "notes",
+    narrative_reads = HEADER + ("checklist", "activity_decisions", "parties", "registry_record", "registry_verification", "verifications", "ownership", "related_cases", "notes",
                                 "measures", "measures_detail", "measures_basis", "financial_quality_flags",
                                 "reconciliation", "borrowing_profile",
                                 "lending_request", "security", "credit_reference")

@@ -24,7 +24,7 @@ Turn an incoming dealer request into a registered, classified, owned case with a
 - `find_related_cases`: open or recent cases for the same dealer
 
 ## Steps
-1. **Register the case** with source channel, originating party and accountable owner (REQ-001, REQ-005). If the source or owner is missing, the tool refuses; report the missing field.
+1. Supply registered_address from the application when available. Pass an empty string for a missing registered_number. Never guess a number. Use the returned number. **Register the case** with source channel, originating party and accountable owner (REQ-001, REQ-005). If the source or owner is missing, the tool refuses; report the missing field.
 2. **Classify** into one or more of: new dealer relationship; new franchise application; increased borrowing request; dealer acquisition; dealer disposal; director or shareholder change; periodic dealer credit review (REQ-002). Combined requests are recorded as both.
 3. **Record source** as one of: OEM partner, field distribution team, dealer contact, bank referral, existing relationship (REQ-003).
 4. **Build the requirement checklist** from DT-1 (REQ-007). DT-1 is a PROPOSED baseline pending SME confirmation (OQ-03). Label it as such. For combined types the stricter marker wins.

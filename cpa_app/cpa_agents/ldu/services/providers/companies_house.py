@@ -103,7 +103,7 @@ def _get_optional_json(client: httpx.Client, url: str) -> dict[str, Any]:
 
 
 def _get_paginated_items(client: httpx.Client, endpoint_url: str, *, page_size: int = 100,
-                         max_pages: int = 20) -> list[dict[str, Any]]:
+                         max_pages: int = 20, strict: bool = False) -> list[dict[str, Any]]:
     """Fetch all pages from a Companies House list endpoint (`items_per_page` + `start_index`)."""
     all_items: list[dict[str, Any]] = []
     for page in range(max_pages):
@@ -113,6 +113,8 @@ def _get_paginated_items(client: httpx.Client, endpoint_url: str, *, page_size: 
         if start_index > 0:
             url = f"{url}&start_index={start_index}"
         payload = _get_optional_json(client, url)
+        if strict and not isinstance(payload.get("items"), list):
+            raise ValueError("registry list unavailable")
         items = [x for x in (payload.get("items") or []) if isinstance(x, dict)]
         if not items:
             break
@@ -122,6 +124,8 @@ def _get_paginated_items(client: httpx.Client, endpoint_url: str, *, page_size: 
             break
         if isinstance(total, int) and (start_index + len(items)) >= total:
             break
+    if strict and isinstance(payload.get("total_results"), int) and len(all_items) < payload["total_results"]:
+        raise ValueError("incomplete registry list")
     return all_items
 
 
@@ -168,6 +172,55 @@ def lookup(registered_number: str, *, transport: httpx.BaseTransport | None = No
     except (httpx.HTTPError, ValueError):
         return {"record": None, "provider": PROVIDER_NAME, "reason": "upstream_error"}
 
+    directors, officers, shareholders = _parse_people(officer_items, psc_items)
+    charge_items = charges_payload.get("items") or []
+    charges_total = int(charges_payload.get("total_count") or len(charge_items))
+    charges_satisfied = int(
+        charges_payload.get("satisfied_count")
+        or sum(1 for c in charge_items if (c.get("status") or "").lower() in ("satisfied", "fully-satisfied"))
+    )
+    charges_part_satisfied = int(charges_payload.get("part_satisfied_count") or 0)
+    charges_outstanding = max(0, charges_total - charges_satisfied)
+
+    insolvency_cases = insolvency_payload.get("cases") or []
+    has_insolvency = bool(profile.get("has_insolvency_history") or insolvency_cases)
+
+    company_num = profile.get("company_number") or num
+    record: dict[str, Any] = {
+        "entity": {
+            "name": profile.get("company_name"),
+            "registered_number": company_num,
+            "registered_address": _format_address(profile.get("registered_office_address") or {}),
+            "legal_form": _map_legal_form(profile.get("type")),
+        },
+        "verification_url": f"https://find-and-update.company-information.service.gov.uk/company/{company_num}",
+        "directors": directors,
+        "officers": officers,
+        "shareholders": shareholders,
+        "psc_only": True,
+        "status": profile.get("company_status") or "unknown",
+        "date_of_creation": profile.get("date_of_creation"),
+        "sic_codes": [str(c) for c in (profile.get("sic_codes") or [])],
+        "accounts_overdue": bool((profile.get("accounts") or {}).get("overdue")),
+        "confirmation_statement_overdue": bool((profile.get("confirmation_statement") or {}).get("overdue")),
+        "charges": {
+            "total": charges_total,
+            "outstanding": charges_outstanding,
+            "satisfied": charges_satisfied,
+            "part_satisfied": charges_part_satisfied,
+        },
+        "has_insolvency_history": has_insolvency,
+        "insolvency_cases": len(insolvency_cases),
+    }
+
+    result = {"record": record, "provider": PROVIDER_NAME}
+    if transport is None and ttl > 0:
+        with _LOCK:
+            _CACHE[cache_key] = (clock(), copy.deepcopy(result))
+    return result
+
+
+def _parse_people(officer_items, psc_items):
     directors: list[str] = []
     officers: list[dict[str, Any]] = []
     seen_directors: set[str] = set()
@@ -231,48 +284,27 @@ def lookup(registered_number: str, *, transport: httpx.BaseTransport | None = No
             sh_entry["nationality"] = item["nationality"]
         shareholders.append(sh_entry)
 
-    charge_items = charges_payload.get("items") or []
-    charges_total = int(charges_payload.get("total_count") or len(charge_items))
-    charges_satisfied = int(
-        charges_payload.get("satisfied_count")
-        or sum(1 for c in charge_items if (c.get("status") or "").lower() in ("satisfied", "fully-satisfied"))
-    )
-    charges_part_satisfied = int(charges_payload.get("part_satisfied_count") or 0)
-    charges_outstanding = max(0, charges_total - charges_satisfied)
+    return directors, officers, shareholders
 
-    insolvency_cases = insolvency_payload.get("cases") or []
-    has_insolvency = bool(profile.get("has_insolvency_history") or insolvency_cases)
 
-    company_num = profile.get("company_number") or num
-    record: dict[str, Any] = {
-        "entity": {
-            "name": profile.get("company_name"),
-            "registered_number": company_num,
-            "registered_address": _format_address(profile.get("registered_office_address") or {}),
-            "legal_form": _map_legal_form(profile.get("type")),
-        },
-        "verification_url": f"https://find-and-update.company-information.service.gov.uk/company/{company_num}",
-        "directors": directors,
-        "officers": officers,
-        "shareholders": shareholders,
-        "psc_only": True,
-        "status": profile.get("company_status") or "unknown",
-        "date_of_creation": profile.get("date_of_creation"),
-        "sic_codes": [str(c) for c in (profile.get("sic_codes") or [])],
-        "accounts_overdue": bool((profile.get("accounts") or {}).get("overdue")),
-        "confirmation_statement_overdue": bool((profile.get("confirmation_statement") or {}).get("overdue")),
-        "charges": {
-            "total": charges_total,
-            "outstanding": charges_outstanding,
-            "satisfied": charges_satisfied,
-            "part_satisfied": charges_part_satisfied,
-        },
-        "has_insolvency_history": has_insolvency,
-        "insolvency_cases": len(insolvency_cases),
-    }
-
-    result = {"record": record, "provider": PROVIDER_NAME}
-    if transport is None and ttl > 0:
-        with _LOCK:
-            _CACHE[cache_key] = (clock(), copy.deepcopy(result))
-    return result
+def refresh_lists(registered_number, scopes, *, transport=None):
+    """Return only independently fetched lists. Never put partial records in the full cache."""
+    num = _format_company_number(registered_number)
+    key = (os.getenv("COMPANIES_HOUSE_API_KEY") or "").strip()
+    if not key or not num or not scopes or set(scopes) - {"officers", "shareholders"}:
+        return {"record": None, "reason": "invalid_scope_or_configuration"}
+    base = (os.getenv("COMPANIES_HOUSE_BASE_URL") or DEFAULT_BASE_URL).rstrip("/")
+    try:
+        with make_client(transport=transport, auth=(key, ""), headers={"Accept": "application/json"}) as client:
+            url = f"{base}/company/{num}"
+            officers = _get_paginated_items(client, url + "/officers", strict=True) if "officers" in scopes else []
+            psc = _get_paginated_items(client, url + "/persons-with-significant-control", strict=True) if "shareholders" in scopes else []
+        names, people, owners = _parse_people(officers, psc)
+    except (httpx.HTTPError, ValueError, TypeError):
+        return {"record": None, "reason": "upstream_error"}
+    data = {}
+    if "officers" in scopes:
+        data.update(officers=people, directors=names)
+    if "shareholders" in scopes:
+        data.update(shareholders=owners, psc_only=True)
+    return {"record": data, "provider": PROVIDER_NAME}

@@ -26,8 +26,9 @@ def test_map_reflects_the_graph(generated):
     prep = generated["workflows"]["preparation"]
     edges = [(a, b) for a, b, _ in prep["edges"]]
     assert ("intake_classifier_agent", "entity_structure_agent") in edges and ("intake_classifier_agent", "document_ingestion_agent") in edges
-    assert ("due_diligence", "evidence_join") in edges and ("bureau_external_agent", "evidence_join") in edges
-    assert ("evidence_join", "merge_evidence") in edges and ("merge_evidence", "gap_consolidator_agent") in edges
+    assert ("due_diligence", "evidence_join") in edges and ("document_ingestion_agent", "evidence_join") in edges
+    assert ("evidence_join", "bureau_external_agent") in edges
+    assert ("bureau_external_agent", "merge_evidence") in edges and ("merge_evidence", "gap_consolidator_agent") in edges
     assert prep["nodes"]["evidence_join"] == "join" and prep["nodes"]["due_diligence"] == "workflow"
     sub = generated["workflows"]["submission"]["edges"]
     assert ["submission_gate", "pack_transmit_agent", "pass"] in sub and ["submission_gate", "report_blocked", "blocked"] in sub

@@ -60,6 +60,8 @@ def record_security(description: str, value: float, valuation_basis: str, valuat
                     source: str, tool_context: ToolContext) -> dict:
     """Record security held or proposed (REQ-050). Valuation basis and date are required (REQ-015)."""
     st = S(tool_context)
+    if (st.get("checklist") or {}).get("security") == "N/A":
+        return {"status": "skipped", "reason": "security outside DT-1 scope"}
     if err := need_case(st):
         return err
     if not (valuation_basis and valuation_date and source):
@@ -125,6 +127,14 @@ def calculate_measures(tool_context: ToolContext) -> dict:
     st = S(tool_context)
     if err := need_case(st):
         return err
+    if (st.get("checklist") or {}).get("financial") == "C":
+        from ..rules.applicability import resolve
+        row = resolve(st, policy(), today())["activities"]["financial"]
+        if row["decision"] == "REUSE":
+            st["measures"] = row["measures"]
+            st["reused_measures"] = True
+            return {"status": "ok", "reused": True, "measures": row["measures"]}
+    st["reused_measures"] = False
     stmts = fin.annual(st.get("financial_statements") or [])      # full years only; interim shown apart
     out, detail, missing = {}, {}, []
     basis_of = {}

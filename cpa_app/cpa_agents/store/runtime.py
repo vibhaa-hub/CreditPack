@@ -28,6 +28,11 @@ async def record_human_decision(sessions, app_name: str, user_id: str, session_i
     if session is None:
         raise KeyError(f"no session {session_id}")
     current = dict(session.state)
+    if current.get("dt1_version") and delta.get("submission_authorised_by") and "authorised_decisions" not in delta:
+        from datetime import date
+        from ..rules.applicability import fingerprint, resolve
+        from ..rules.policy import load_policy
+        delta = {**delta, "authorised_decisions": fingerprint(resolve(current, load_policy(), date.today().isoformat()))}
     case_id = current.get("case_id") or store.case_for_session(session_id)
     ev = store.append_event(session_id, "human", actor, "human_decision", case_id=case_id,
                             args=delta, detail={"label": label})
@@ -36,6 +41,8 @@ async def record_human_decision(sessions, app_name: str, user_id: str, session_i
             store.add_section_version(case_id, name, sec.get("text", ""), sec.get("evidence"),
                                       sec.get("label", "human"), sec.get("reviewed", False), actor)
     await sessions.append_event(session, Event(author="human", actions=EventActions(state_delta=delta)))
+    if case_id and (current.get("submitted") or "credit_outcome" in delta):
+        store.save_snapshot(session_id, "human", {**current, **delta}, case_id)
     return ev
 
 

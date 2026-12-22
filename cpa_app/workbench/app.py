@@ -5,8 +5,9 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -17,6 +18,7 @@ from starlette.datastructures import UploadFile   # what request.form() returns 
 
 from cpa_agents.rules import reconcile
 from cpa_agents.rules.parties import party_list
+from cpa_agents.rules import applicability as dt1
 from cpa_agents.rules.gate import evaluate
 from cpa_agents.rules.policy import load_policy
 from cpa_agents.files import LocalFileStore, get_file_store, safe_name
@@ -50,20 +52,78 @@ def err(status: int, message: str, action: str = "") -> JSONResponse:
     return JSONResponse({"ok": False, "error": message, "action": action}, status_code=status)
 
 
-def waiting_on(st: dict) -> list[dict]:
+def financial_review(st: dict, item: dict) -> dict:
+    """Short workbench wording shared by case lists, queues and the case detail."""
+    period = item.get("period")
+    if period:
+        try:
+            end = date.fromisoformat(period)
+            period = f"{end.day} {end:%B %Y}"
+        except (ValueError, TypeError):
+            pass  # A subtotal can have a free-text reporting label.
+    suffix = f" ({period})" if period else ""
+    kind = item["kind"]
+    field = (item.get("field") or "amount").replace("_", " ")
+    if kind == "basis":
+        value = item["values"][0]
+        subject = {"management": "unaudited management accounts",
+                   "dealer_stated": "unaudited figures from the dealer"}.get(value["value"], "unaudited accounts")
+        if value["value"] == "dealer_stated":
+            versions = [v for v in st.get("financial_statement_versions") or []
+                        if v["period_end"] == item["period"] and v["basis"] == value["value"]
+                        and v.get("source") == value.get("source")]
+            if len(versions) == 1 and set(versions[0].get("figures") or {}) == {"total_borrowings"}:
+                version = versions[0]
+                if (st.get("documents") == [] and not version.get("doc_id")
+                        and (version.get("source") or "").lower().startswith("request text")
+                        and st.get("request_text")):
+                    amount = version["figures"]["total_borrowings"]
+                    amount_text = "a borrowing amount"
+                    if version.get("currency") == "GBP" and isinstance(amount, (int, float)):
+                        formatted = f"{amount:,.2f}".removesuffix(".00")
+                        number = re.escape(formatted.replace(",", ""))
+                        request = re.sub(r"(?<=\d),(?=\d)", "", st["request_text"])
+                        if re.search(rf"(?<![\d.]){number}(?:\.00)?(?!\d|\.\d)", request):
+                            amount_text = f"borrowing of \u00a3{formatted}"
+                    return {"scenario": "request_only_borrowing",
+                            "title": f"Review {amount_text} reported without supporting documents{suffix}",
+                            "detail": f"The dealer reported {amount_text} in the request. "
+                                      "No supporting documents were attached to confirm this amount.",
+                            "action": "Ask for supporting documents or explain why you can accept the amount without them."}
+                return {"title": f"Review the dealer's borrowing amount{suffix}",
+                        "detail": f"The dealer's borrowing amount as at {period} is unaudited." if period else "The dealer's borrowing amount is unaudited.",
+                        "action": "Explain why you accept this amount or provide audited accounts."}
+        return {"title": f"Review {subject}{suffix}", "detail": f"This review uses {subject}{suffix}.",
+                "action": "Explain why you accept this information or provide audited accounts."}
+    title = {"tieout": f"Check the reported {field}", "subtotal": f"Check the total for {field}",
+             "continuity": f"Check {field} against the previous closing balance",
+             "version": f"Compare {field} across account versions",
+             "cross_doc": {"limit": "Check the current facility limit",
+                           "total_borrowings": "Compare the amount drawn with total borrowings",
+                           "closing_stock": "Compare the stock valuation with the accounts"}.get(item.get("field"))}
+    return {"title": (title.get(kind) or f"Review the reported {field}") + suffix,
+            "action": "Explain the difference or correct the figures."}
+
+
+def waiting_on(st: dict, recon: list[dict] | None = None) -> list[dict]:
     """What is waiting on which human role (the exception queue)."""
     w = []
     for h in st.get("hits_open") or []:
         w.append(("financial_crime_analyst", f"Disposition {h.get('result')} for {h.get('party_name') or h.get('party')} / {h.get('check')}", "checks"))
-    if st.get("gate_status") and not st.get("cra_recorded_by"):
+    activities = (st.get("applicability") or {}).get("activities", {})
+    if activities.get("request", {}).get("decision") == "CONFIRM":
+        w.append(("account_manager", "Confirm unchanged approved terms", "request"))
+    if st.get("gate_status") and not st.get("cra_recorded_by") and activities.get("cra", {}).get("decision") != "REUSE":
         w.append(("onboarding_analyst", "Record the CRA outcome", "checks"))
     for d in st.get("registry_discrepancies") or []:
         if not d.get("resolved_by"):
             w.append(("onboarding_analyst", f"Resolve registry discrepancy: {d.get('field')}", "evidence"))
-    if st.get("financial_statement_versions") or st.get("financial_statements"):
-        for it in reconcile.run(st, load_policy()):
-            if it["severity"] == "BLOCK" and not it["explained"]:
-                w.append(("account_manager", f"Explain financial difference: {it['description'][:90]}", "analysis"))
+    if recon is None and any(st.get(k) for k in ("financial_statement_versions", "financial_statements", "tieouts", "facilities")):
+        recon = reconcile.run(st, load_policy())
+    for it in recon or []:
+        if it["severity"] == "BLOCK" and not it["explained"]:
+            review = it.get("review") or financial_review(st, it)
+            w.append(("account_manager", review["title"], "analysis"))
     for k, s in (st.get("sections") or {}).items():
         if not s.get("reviewed"):
             w.append(("account_manager", f"Review section {k.replace('_', ' ')}", "narrative"))
@@ -152,7 +212,12 @@ def create_app(workflows: dict | None = None, sessions=None, secret: str | None 
 
     def summary(sid: str, st: dict) -> dict:
         status = runs.status(sid)
-        stage = ("post-approval" if st.get("credit_outcome") else "with Credit" if st.get("submitted")
+        if st.get("dt1_version") and st.get("gate_status") and not st.get("submitted"):
+            decision = dt1.resolve(st, load_policy(), date.today().isoformat())
+            st = {**st, "applicability": decision}
+            if st.get("authorised_decisions") != dt1.fingerprint(decision):
+                st["submission_authorised_by"] = None
+        stage = (dt1.lifecycle(st) if st.get("credit_outcome") else "with Credit" if st.get("submitted")
                  else "awaiting people" if st.get("gate_status") else "preparing" if status["state"] == "running"
                  else "new")
         return {"sid": sid, "case_id": st.get("case_id"), "dealer": st.get("dealer_name") or "",
@@ -403,7 +468,11 @@ def create_app(workflows: dict | None = None, sessions=None, secret: str | None 
         store = get_store()
         case_id = st.get("case_id")
         gate = evaluate(st, load_policy()) if st.get("checklist") else None
-        pre = {}
+        if gate:
+            st["applicability"] = gate["applicability"]
+            if st.get("dt1_version") and not st.get("submitted") and st.get("authorised_decisions") != dt1.fingerprint(gate["applicability"]):
+                st["submission_authorised_by"] = None
+        pre = {"terms": prereq_hash(prerequisites("confirm_terms", st))}
         for i, _ in enumerate(st.get("hits_open") or []):
             pre[f"hit:{i}"] = prereq_hash(prerequisites("disposition_hit", st, idx=i))
         for i, _ in enumerate(st.get("registry_discrepancies") or []):
@@ -414,6 +483,8 @@ def create_app(workflows: dict | None = None, sessions=None, secret: str | None 
             pre[f"sec:{name}"] = prereq_hash(prerequisites("review_section", st, section=name))
         recon = reconcile.run(st, load_policy())
         for it in recon:
+            if it["severity"] == "BLOCK":
+                it["review"] = financial_review(st, it)
             pre[f"rec:{it['key']}"] = prereq_hash(prerequisites("explain_difference", st, key=it["key"]))
         pre["pricing"] = prereq_hash(prerequisites("authorise_pricing", st))
         pre["submission"] = prereq_hash(prerequisites("authorise_submission", st))
@@ -434,7 +505,7 @@ def create_app(workflows: dict | None = None, sessions=None, secret: str | None 
                 "gate": gate and {k: gate[k] for k in ("result", "deciding_rule", "gaps", "advisories", "completeness",
                                                         "mandatory_items", "check_register", "policy_version",
                                                         "submission_may_be_authorised")},
-                "status": runs.status(sid), "waiting": waiting_on(st), "prereq": pre, "permissions": perms,
+                "status": runs.status(sid), "waiting": waiting_on(st, recon), "prereq": pre, "permissions": perms,
                 "diffs": diffs, "reconciliation": recon,
                 "packs": [{k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in p.items() if k != "content"}
                           for p in (store.pack_versions(case_id) if case_id else [])],

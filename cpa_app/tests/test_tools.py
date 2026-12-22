@@ -422,53 +422,45 @@ def test_fuzzy_name_pairing_dob_ym_omitted_ch_parties_and_sanctions_gate(case, m
 
 
 def test_agent_cannot_mark_manual_complete_and_entity_only_automated_kyc_aml(case):
-    _common.PARALLEL_AGENTS.add("dd_identity_agent")
-    try:
-        id_ctx = fake_ctx(session_id="tl-1", agent="dd_identity_agent", state=case.state)
-        p1 = t.record_party("Robert Thomas Forrester", "director", case, dob="1969-09", source="form")["party_id"]
-        case.state["registry_record"] = {
-            "provider": "Companies House",
-            "status": "active",
-            "has_insolvency_history": False,
-            "entity": {"name": "Acme Motors Ltd", "registered_number": "01234567"},
-            "officers": [{"name": "Robert Thomas Forrester", "officer_id": "CH-RF", "dob": "1969-09", "role": "director"}],
-        }
-        case.state["entity_name_resolved"] = True
+    id_ctx = fake_ctx(session_id="tl-1", agent="dd_identity_agent", state=case.state)
+    p1 = t.record_party("Robert Thomas Forrester", "director", case, dob="1969-09", source="form")["party_id"]
+    case.state["registry_record"] = {
+        "provider": "Companies House",
+        "status": "active",
+        "has_insolvency_history": False,
+        "entity": {"name": "Acme Motors Ltd", "registered_number": "01234567"},
+        "officers": [{"name": "Robert Thomas Forrester", "officer_id": "CH-RF", "dob": "1969-09", "role": "director"}],
+    }
+    case.state["entity_name_resolved"] = True
 
-        # 1. Verified active company (P-0) gets automated KYC and AML complete (non-manual)
-        t.record_check_result("P-0", "kyc", "clear", "companies_house_lookup", "CH active record", id_ctx)
-        t.record_check_result("P-0", "aml", "clear", "companies_house_lookup", "CH active statutory & PSC record", id_ctx)
+    # 1. Verified active company (P-0) gets automated KYC and AML complete (non-manual)
+    t.record_check_result("P-0", "kyc", "clear", "companies_house_lookup", "CH active record", id_ctx)
+    t.record_check_result("P-0", "aml", "clear", "companies_house_lookup", "CH active statutory & PSC record", id_ctx)
 
-        # 2. Even if dd_identity_agent passes manual=True or result='clear' on a director (P-1),
-        #    manual is forced False and director kyc/aml/idv stay `open` (never `complete` or `complete · manual`)
-        t.record_check_result(p1, "kyc", "clear", "companies_house_lookup", "CH officer entry", id_ctx)
-        t.record_check_result(p1, "aml", "unavailable", "none", "REQ-092 manual CDD needed", id_ctx,
-                              manual=True, performed_by="dd_identity_agent")
-        t.record_check_result(p1, "idv", "unavailable", "none", "REQ-092 manual IDV needed", id_ctx, manual=True)
+    # 2. Even if dd_identity_agent passes manual=True or result='clear' on a director (P-1),
+    #    manual is forced False and director kyc/aml/idv stay `open` (never `complete` or `complete · manual`)
+    t.record_check_result(p1, "kyc", "clear", "companies_house_lookup", "CH officer entry", id_ctx)
+    t.record_check_result(p1, "aml", "unavailable", "none", "REQ-092 manual CDD needed", id_ctx,
+                          manual=True, performed_by="dd_identity_agent")
+    t.record_check_result(p1, "idv", "unavailable", "none", "REQ-092 manual IDV needed", id_ctx, manual=True)
 
-        reg = {r["item"]: r for r in t.check_register(id_ctx)["register"]}
-        assert reg["P-0/kyc"]["status"] == "complete" and not reg["P-0/kyc"].get("manual")
-        assert reg["P-0/aml"]["status"] == "complete" and not reg["P-0/aml"].get("manual")
-        assert reg[f"{p1}/kyc"]["status"] == "open" and not reg[f"{p1}/kyc"].get("manual")
-        assert reg[f"{p1}/aml"]["status"] == "open" and not reg[f"{p1}/aml"].get("manual")
-        assert reg[f"{p1}/idv"]["status"] == "open" and not reg[f"{p1}/idv"].get("manual")
-    finally:
-        _common.PARALLEL_AGENTS.discard("dd_identity_agent")
+    reg = {r["item"]: r for r in t.check_register(id_ctx)["register"]}
+    assert reg["P-0/kyc"]["status"] == "complete" and not reg["P-0/kyc"].get("manual")
+    assert reg["P-0/aml"]["status"] == "complete" and not reg["P-0/aml"].get("manual")
+    assert reg[f"{p1}/kyc"]["status"] == "open" and not reg[f"{p1}/kyc"].get("manual")
+    assert reg[f"{p1}/aml"]["status"] == "open" and not reg[f"{p1}/aml"].get("manual")
+    assert reg[f"{p1}/idv"]["status"] == "open" and not reg[f"{p1}/idv"].get("manual")
 
 
 def test_parallel_agents_write_partitions_and_merge(case):
-    _common.PARALLEL_AGENTS.update({"dd_sanctions_agent", "dd_identity_agent"})
-    try:
-        a = fake_ctx(session_id="tl-1", agent="dd_sanctions_agent", state=case.state)
-        b = fake_ctx(session_id="tl-1", agent="dd_identity_agent", state=case.state)
-        t.record_check_result("P-0", "sanctions", "clear", "s", "e1", a)
-        t.record_check_result("P-0", "kyc", "clear", "k", "e2", b)
-        assert "checks@dd_sanctions_agent" in case.state.to_dict() and len(t.check_register(a)["register"]) > 0
-        assert len(_common.collect(case.state, "checks")) == 2
-        delta = _common.merge_partitions(case.state)
-        assert len(delta["checks"]) == 2 and delta["checks@dd_sanctions_agent"] is None
-    finally:
-        _common.PARALLEL_AGENTS.difference_update({"dd_sanctions_agent", "dd_identity_agent"})
+    a = fake_ctx(session_id="tl-1", agent="dd_sanctions_agent", state=case.state)
+    b = fake_ctx(session_id="tl-1", agent="dd_identity_agent", state=case.state)
+    t.record_check_result("P-0", "sanctions", "clear", "s", "e1", a)
+    t.record_check_result("P-0", "kyc", "clear", "k", "e2", b)
+    assert "checks@dd_sanctions_agent" in case.state.to_dict() and len(t.check_register(a)["register"]) > 0
+    assert len(_common.collect(case.state, "checks")) == 2
+    delta = _common.merge_partitions(case.state)
+    assert len(delta["checks"]) == 2 and delta["checks@dd_sanctions_agent"] is None
 
 
 # ---------- bureau ----------

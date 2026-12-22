@@ -366,8 +366,11 @@ def test_not_found_records_blocking_discrepancy_and_checks_by_party_id(store, mo
     pid = t.record_party("A. Director", "director", ctx, source="application_form.docx")["party_id"]
     t.record_party("A. Director", "shareholder", ctx, party_id=pid, ownership_pct=100, source="application_form.docx")
 
-    assert t.companies_house_lookup("01234567", ctx)["status"] == "not_found"
-    assert t.compare_with_registry(ctx)["matches"] is False
+    from cpa_agents.mesh.callbacks import audit_after_agent
+    assert t.companies_house_lookup("01234567", ctx)["status"] == "deferred"
+    assert t.compare_with_registry(ctx)["status"] == "deferred"
+    audit_after_agent(ctx)
+    assert ctx.state["registry_record"]["status"] == "not_found"
     disc = ctx.state["registry_discrepancies"]
     assert {"registered_number", "director", "shareholder"} <= {d["field"] for d in disc}
     assert {d["party_id"] for d in disc if d["field"] in ("director", "shareholder")} == {pid}

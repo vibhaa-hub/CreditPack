@@ -14,6 +14,8 @@ def save_template_section(section: str, text: str, evidence_refs: list[str], too
     evidence_refs lists the sources each assertion relies on (ARCH-G08). Text that states or implies a
     credit decision is rejected (BR-D12). Only the case owner can mark a section reviewed."""
     st = S(tool_context)
+    if section == "security_review" and (st.get("checklist") or {}).get("security") == "N/A":
+        return {"status": "skipped", "reason": "security outside DT-1 scope"}
     if err := need_case(st):
         return err
     if section not in SECTIONS:

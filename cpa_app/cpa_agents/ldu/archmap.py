@@ -13,7 +13,7 @@ import json
 import sys
 from pathlib import Path
 
-import yaml
+from ..rules.policy import load_policy
 
 from . import capabilities
 from .manifest import get_manifest
@@ -172,7 +172,7 @@ def generate() -> dict:
         "gate": gate,
         "roles": dict(perm.ROLES),
         "human_actions": {a: {"roles": list(r), "pack_edit": a in perm.PACK_EDITS} for a, r in perm.ACTIONS.items()},
-        "policy": _policy_params(yaml.safe_load((PKG / "policy.yaml").read_text(encoding="utf-8"))),
+        "policy": _policy_params(load_policy(PKG / "policy.yaml").data),
         "endpoints": _endpoints(APP / "workbench" / "app.py"),
     }
 

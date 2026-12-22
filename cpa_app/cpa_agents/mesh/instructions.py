@@ -52,6 +52,9 @@ def instruction_for(skill: str, section: str | None = None, reads: tuple[str, ..
 
     def provider(ctx) -> str:
         ctxd = context_for(ctx.state, reads)
+        pending = ctx.state.get(f"temp:pending_dd_{section}_agent") if section else None
+        if pending:
+            ctxd["Only perform these checks. All others in your scope have approved evidence"] = pending
         return (f"{text}\n\n{RUNTIME_RULES}\n\nToday is {date.today().isoformat()}.\n\n"
                 f"## Case context (read-only; only the keys this agent needs)\n"
                 f"```json\n{json.dumps(ctxd, indent=2, default=str)}\n```")

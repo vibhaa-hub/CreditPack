@@ -2,6 +2,7 @@
 agents run directly (deployable-units spec: single-process mode; agent-orchestration: parallel
 writes are not lost)."""
 import asyncio
+from datetime import date
 from collections import Counter
 
 import pytest
@@ -57,7 +58,8 @@ async def lifecycle(wf, sid):
     prep = dict(await _run(wf["preparation"], sessions, sid, REQUEST))
     sections = {k: {**v, "reviewed": True} for k, v in prep["sections"].items()}
     await record_human_decision(sessions, APP, USER, sid, "Jane Smith", {
-        "cra_recorded_by": "analyst-7", "pricing_authorised_by": "pricing-committee-2",
+        "cra_recorded_by": "analyst-7", "cra": {"date": date.today().isoformat(), "outcome": "low", "basis": "review"},
+        "pricing_authorised_by": "pricing-committee-2",
         "sections": sections, "submission_authorised_by": "Jane Smith"}, "humans acted")
     done = dict(await _run(wf["submission"], sessions, sid, "transmit"))
     return prep, done

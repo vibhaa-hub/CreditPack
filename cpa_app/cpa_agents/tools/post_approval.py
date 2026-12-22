@@ -16,7 +16,7 @@ def initiate_handoffs(tool_context: ToolContext) -> dict:
         return {"status": "blocked", "reason": "no approval recorded by Credit"}
     if st.get("handoffs"):
         return {"status": "ok", "handoffs": st["handoffs"], "note": "already initiated"}
-    lr = st.get("lending_request") or {}
+    lr = st.get("lending_request") or (st.get("terms_confirmation") or {}).get("terms") or {}
     approved = {k: lr.get(k) for k in ("facility_type", "amount", "terms", "pricing")}
     st["approved_terms"] = approved
     st["handoffs"] = [dict(task=t, status="open", owner=None, due=None, approved_terms=approved) for t in HANDOFFS]

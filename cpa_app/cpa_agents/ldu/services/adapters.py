@@ -27,7 +27,9 @@ from .providers import uk_sanctions as _uk_sanctions
 
 
 # ---------- live providers ----------
-def companies_house(registered_number: str) -> dict:
+def companies_house(registered_number: str, scopes=None) -> dict:
+    if scopes:
+        return _companies_house.refresh_lists(registered_number, scopes)
     return _companies_house.lookup(registered_number)
 
 
@@ -121,11 +123,16 @@ def screen(fn, params: dict) -> dict:
 
 def _call(provs: dict, provider: str, params: dict) -> dict:
     fn = provs[provider]
+    # Custom providers with the original interface still perform their own full lookup.
+    if provider in ("companies_house", "credit_reference") and fn is not LIVE_PROVIDERS[provider]:
+        signature = inspect.signature(fn).parameters
+        if not any(p.kind == inspect.Parameter.VAR_KEYWORD for p in signature.values()):
+            params = {k: v for k, v in params.items() if k in signature}
     return screen(fn, params) if provider in SCREENING else fn(**params)
 
 
-def credit_reference(registered_number: str) -> dict:
-    return _credit_reference.lookup(registered_number)
+def credit_reference(registered_number: str, registry=None) -> dict:
+    return _credit_reference.lookup(registered_number, registry=registry)
 
 
 LIVE_PROVIDERS = {

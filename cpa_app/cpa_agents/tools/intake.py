@@ -20,7 +20,7 @@ SOURCES = {"oem partner", "field distribution team", "dealer contact", "bank ref
 
 
 def register_case(dealer_name: str, registered_number: str, case_types: list[str],
-                  source: str, owner: str, tool_context: ToolContext) -> dict:
+                  source: str, owner: str, tool_context: ToolContext, registered_address: str = "") -> dict:
     """Register a credit request as a case (REQ-001..005). case_types must be from:
     new dealer relationship, new franchise application, increased borrowing request,
     dealer acquisition, dealer disposal, director or shareholder change,
@@ -37,12 +37,20 @@ def register_case(dealer_name: str, registered_number: str, case_types: list[str
     if st.get("case_id"):
         return {"status": "error", "message": f"this session already holds case {st['case_id']}"}
     types = [t.lower() for t in case_types]
+    from ..rules.registry_reuse import resolve_number
+    from ._common import today
+    registered_number = (registered_number or "").strip().upper()
+    if registered_address:
+        st["registered_address"] = registered_address.strip()
+    if not registered_number:
+        registered_number = resolve_number(dealer_name, registered_address, get_store(), today())
+        st["registration_resolution"] = "approved name and address" if registered_number else "needs company number"
     case = get_store().create_case(session_id=tool_context.session.id, dealer_name=dealer_name,
                                    registered_number=registered_number, case_types=types,
                                    source=source, owner=owner)
     st.update(dict(case_id=case["case_id"], dealer_name=dealer_name, registered_number=registered_number,
                    case_types=types, source=source, owner=owner, received_at=case["received_at"]))
-    return {"status": "ok", **case}
+    return {"status": "ok", **case, "registered_number": registered_number, "resolution": st.get("registration_resolution")}
 
 
 def get_requirement_checklist(tool_context: ToolContext) -> dict:
@@ -59,6 +67,7 @@ def get_requirement_checklist(tool_context: ToolContext) -> dict:
             if k not in merged or rank[v] > rank[merged[k]]:
                 merged[k] = v
     st["checklist"] = merged
+    st["dt1_version"] = 1
     return {"status": "ok", "checklist": merged, "note": "DT-1 is PROPOSED, confirm per OQ-03"}
 
 

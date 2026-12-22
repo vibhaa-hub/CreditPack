@@ -24,6 +24,7 @@ x-ldu: &ldu
     # the reviewed policy file from this folder. On Linux, edit it in place: an editor that saves
     # by replacing the file leaves the container on the old copy until `docker compose restart`
     - ./cpa_agents/policy.yaml:/config/policy.yaml:ro
+    - ./cpa_agents/registry-policy.yaml:/config/registry-policy.yaml:ro
   environment: &env
     CPA_LDU_MODE: distributed
     CPA_POLICY_FILE: /config/policy.yaml
@@ -103,6 +104,7 @@ services:
     command: ["run", "external-adapters"]
     volumes:
       - ./cpa_agents/policy.yaml:/config/policy.yaml:ro
+      - ./cpa_agents/registry-policy.yaml:/config/registry-policy.yaml:ro
       - ./cpa_agents/.adk/cache:/app/cpa_agents/.adk/cache
 
   # ---- worker LDU ----

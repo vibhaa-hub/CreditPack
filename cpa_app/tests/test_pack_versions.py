@@ -1,4 +1,5 @@
 import copy
+from datetime import date
 
 from google.adk.sessions.state import State
 
@@ -12,6 +13,17 @@ READY = {**copy.deepcopy(GATE_READY), "case_id": "CASE-20261114-000001", "regist
          "case_types": ["increased borrowing request"], "source": "OEM partner", "owner": "Jane Smith",
          "gate_status": "PASS", "submission_authorised_by": "Jane Smith",
          "p06_summary": "working text that is not pack material"}
+
+
+# These tests transmit today, unlike the fixed-date DT-2 rule tests.
+_today = date.today().isoformat()
+for _check in READY["checks"]:
+    _check["date"] = _today
+READY["cra"] = dict(date=_today, basis="review", outcome="low")
+READY["registry_record"]["retrieved"] = _today
+READY["credit_reference"]["as_at"] = _today
+for _item in READY["info_items"]:
+    _item["as_at"] = _today
 
 
 def test_same_state_same_hash_and_order_independent():

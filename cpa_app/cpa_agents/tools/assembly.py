@@ -4,6 +4,7 @@ from datetime import date
 
 from google.adk.tools import ToolContext
 
+from ..rules import applicability as dt1
 from ..rules.gate import evaluate
 from ..store.pack import assemble_pack
 from ._common import S, append, get_store, merged_view, need_case, policy
@@ -22,6 +23,8 @@ def record_lending_request(facility_type: str, amount: float, purpose: str, tool
         return err
     if not amount:
         return {"status": "error", "message": "amount required"}
+    st["terms_confirmation"] = None
+    st["submission_authorised_by"] = None
     st["lending_request"] = dict(facility_type=facility_type, amount=amount, purpose=purpose,
                                  current_limit=current_limit, change_requested=change_requested,
                                  terms=terms or "not supplied", pricing=pricing or "not supplied",
@@ -48,6 +51,7 @@ def run_completeness_gate(tool_context: ToolContext) -> dict:
     advisory with its corrective action (BR-U04)."""
     st = S(tool_context)
     res = evaluate(merged_view(st), policy(), date.today().isoformat())
+    st["applicability"] = res["applicability"]
     st["gate_result"] = {k: res[k] for k in ("result", "deciding_rule", "gaps", "advisories", "completeness",
                                              "mandatory_items", "policy_version", "as_at")}
     st["gate_status"] = "PASS" if res["submission_may_be_authorised"] else "BLOCKED"
@@ -72,7 +76,11 @@ def transmit_pack(tool_context: ToolContext) -> dict:
     gate itself and refuses unless it allows submission AND the accountable owner authorised."""
     st = S(tool_context)
     res = evaluate(merged_view(st), policy(), date.today().isoformat())
+    st["applicability"] = res["applicability"]
     by = st.get("submission_authorised_by")
+    if st.get("dt1_version") and by and st.get("authorised_decisions") != dt1.fingerprint(res["applicability"]):
+        st["submission_authorised_by"] = None
+        return {"status": "blocked", "reason": "DT-1 decisions changed, review and authorise again"}
     if not res["submission_may_be_authorised"] or not by:
         return {"status": "blocked", "reason": "gate does not allow submission" if not res["submission_may_be_authorised"]
                 else "not authorised by the accountable manager", "gaps": res["gaps"]}
@@ -84,6 +92,13 @@ def transmit_pack(tool_context: ToolContext) -> dict:
                                    reason="submission to Credit")
     receipt = "NOT-TRANSMITTED: Credit interface not built (OQ-14)"
     sub_id = store.record_submission(st["case_id"], pv["id"], authorised_by=str(by), receipt_ref=receipt)
+    st["approved_submission"] = None
+    if st.get("credit_outcome"):
+        st["credit_outcome"] = None
+        st["handoffs"] = []
+        st["conditions_status"] = []
+        st["conditions"] = []
+        st["approved_terms"] = None
     st["submitted"] = dict(date=date.today().isoformat(), receipt=receipt, submission_id=sub_id,
                            pack_version=pv["version"], sha256=pv["sha256"], by=by, gate=res["result"],
                            policy_version=res["policy_version"])

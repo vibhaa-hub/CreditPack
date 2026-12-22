@@ -8,7 +8,7 @@ from .validity import assess
 
 
 CHECK_TYPES = ("kyc", "aml", "sanctions", "idv", "adverse_media", "fca_regulatory")
-CHECK_VALIDITY_CLASS = {"sanctions": "sanctions_screening", "idv": "idv_result", "adverse_media": "adverse_media"}
+CHECK_VALIDITY_CLASS = {"kyc": "kyc", "aml": "aml", "sanctions": "sanctions_screening", "idv": "idv_result", "adverse_media": "adverse_media"}
 
 # DT-3: outcome -> (required action, case effect, state effect)
 DT3 = {

@@ -181,7 +181,12 @@ def effort_against_reference(stage_minutes: dict, reference_minutes=90) -> Resul
 def information_age(as_at: str, information_date: str | None, validity_days=NOT_CONFIGURED) -> Result:  # CALC-014
     if not information_date:
         return Result("CALC-014", None, "no date; STALE", ["stale"], {"stale": True})
-    age = (date.fromisoformat(as_at) - date.fromisoformat(information_date[:10])).days
+    try:
+        age = (date.fromisoformat(as_at) - date.fromisoformat(information_date[:10])).days
+    except (TypeError, ValueError):
+        return Result("CALC-014", None, "invalid date", ["stale"], {"stale": True})
+    if age < 0:
+        return Result("CALC-014", age, "future date", ["stale"], {"stale": True})
     if validity_days is NOT_CONFIGURED or validity_days is None:
         return Result("CALC-014", age, f"Age {age} days; validity NOT CONFIGURED (OQ-06)",
                       ["validity NOT CONFIGURED"], {"stale": None})

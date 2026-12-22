@@ -8,7 +8,7 @@ from datetime import date
 from cpa_agents.ldu.services import adapters
 from cpa_agents.rules import checks as ch
 from cpa_agents.rules import parties as P
-from cpa_agents.rules import reconcile
+from cpa_agents.rules import reconcile, applicability as dt1, registry_reuse
 from cpa_agents.rules.gate import evaluate
 from cpa_agents.rules.policy import load_policy
 from cpa_agents.rules.registry import norm_name, norm_ym, official_record_for_officer_id
@@ -54,14 +54,16 @@ def prerequisites(action: str, st: dict, **kw) -> dict:
     if action == "authorise_pricing":
         return {"lending_request": st.get("lending_request"), "measures": st.get("measures"),
                 "security": st.get("security")}
+    if action == "confirm_terms":
+        return dt1.resolve(st, load_policy(), date.today().isoformat())["activities"].get("request", {})
     if action == "authorise_submission":
         g = evaluate(st, load_policy(), date.today().isoformat())
-        return {"gate": g["result"], "gaps": g["gaps"], "completeness": g["completeness"]["display"],
+        return {"applicability": g["applicability"], "gate": g["result"], "gaps": g["gaps"], "completeness": g["completeness"]["display"],
                 "sections": {k: v.get("version") for k, v in (st.get("sections") or {}).items()}}
     if action in ("record_cra", "record_manual_check"):
-        reg = ch.mandatory_register(st.get("checklist") or {}, ch.parties_from_state(st))
-        return {"register": ch.register_status(reg, st.get("checks") or [], st.get("hits_open") or [],
-                                               date.today().isoformat(), load_policy(), bool(st.get("cra_recorded_by")))}
+        today, policy = date.today().isoformat(), load_policy()
+        view = {**st, "checklist": st.get("checklist") or {}}
+        return {"register": dt1.register_status(view, policy, today, dt1.resolve(view, policy, today))}
     return {}
 
 
@@ -114,7 +116,7 @@ class Gates:
             return False, f"{d.reason} - {d.action}"
         if form.get("_prereq") is not None or action in ("disposition_hit", "resolve_discrepancy", "review_section",
                                                          "explain_difference", "authorise_pricing",
-                                                         "authorise_submission", "resolve_duplicate_party"):
+                                                         "authorise_submission", "confirm_terms", "resolve_duplicate_party"):
             try:
                 expected = prereq_hash(prerequisites(action, st, **{k: form[k] for k in ("idx", "section", "key")
                                                                     if k in form}))
@@ -395,6 +397,13 @@ class Gates:
         delta: dict = {"registry_discrepancies": disc}
         if parties != (st.get("parties") or []):
             delta["parties"] = parties
+            # A recorded adoption uses a server-selected official candidate from the
+            # refreshed list. Bind only that audited edit, never a pre-existing change.
+            decision = st.get("registry_decision") or {}
+            if (mode == "adopt_ch" and p_idx is not None and decision.get("action") == "TARGETED"
+                    and decision.get("compared") and decision.get("roster") == registry_reuse.signature(st)
+                    and official_record_for_officer_id(reg, parties[p_idx].get("ch_officer_id") or "")):
+                delta["registry_decision"] = {**decision, "roster": registry_reuse.signature(delta)}
             if party_seq != int(st.get("party_seq") or 0):
                 delta["party_seq"] = party_seq
 
@@ -409,8 +418,13 @@ class Gates:
             for sp in parties_to_screen:
                 if sp.get("dismissed") or not sp.get("name_resolved"):
                     continue
+                scoped = dict(checklist)
+                decisions = dt1.resolve({**st, **delta}, load_policy(), as_at)["items"]
+                for key, check in (("checks", "sanctions"), ("media", "adverse_media")):
+                    if decisions.get(f"{sp['party_id']}/{check}", {}).get("decision") == "REUSE":
+                        scoped[key] = "N/A"
                 new_chks, new_hits = ch.run_automated_screening_for_party(
-                    sp, checklist, adapters.lookup, who, as_at
+                    sp, scoped, adapters.lookup, who, as_at
                 )
                 if new_chks:
                     checks_list.extend(new_chks)
@@ -518,11 +532,26 @@ class Gates:
                            f"authorised exception {exc['rule']} {exc['item']}")
         return True, "exception recorded"
 
+    async def _confirm_terms(self, sid, user, role, st, f):
+        assessment = dt1.resolve(st, load_policy(), date.today().isoformat())
+        decision = assessment["activities"].get("request", {})
+        reason = str(f.get("reason") or "").strip()
+        if (not reason or not st.get("owner") or st.get("submitted") or decision.get("decision") != "CONFIRM"
+                or prereq_hash(decision) != f.get("_prereq")):
+            return False, "Review the current approved terms and provide a reason"
+        source = assessment["source"]
+        confirmation = dict(reason=reason, by=actor(user, role), date=date.today().isoformat(),
+                            terms=source["terms"], source=source["case_id"], token=decision["token"])
+        await self._decide(sid, user, role, {"terms_confirmation": confirmation,
+                                            "submission_authorised_by": None}, "Owner confirmed unchanged terms")
+        return True, "Unchanged terms confirmed"
+
     async def _authorise_submission(self, sid, user, role, st, f):
         g = evaluate(st, load_policy(), date.today().isoformat())
         if not g["submission_may_be_authorised"]:
             return False, "the gate does not allow submission yet: " + "; ".join(x["reason"] for x in g["gaps"][:3])
         await self._decide(sid, user, role, {"submission_authorised_by": actor(user, role),
+                                             "authorised_decisions": dt1.fingerprint(g["applicability"]),
                                              "pending_human": [p for p in st.get("pending_human") or []
                                                                if p != "submission authorisation"]},
                            "submission to Credit authorised")
@@ -574,7 +603,11 @@ class Gates:
         if not st.get("submitted"):
             return False, "the pack has not been submitted"
         conds = [c.strip() for c in (f.get("conditions") or "").splitlines() if c.strip()]
+        if f["outcome"] == "approved with conditions" and not conds:
+            return False, "list the conditions of approval"
         await self._decide(sid, user, role, {"credit_outcome": f["outcome"], "conditions": conds,
+                                             "approved_submission": st["submitted"],
+                                             "handoffs": [], "conditions_status": [], "approved_terms": None,
                                              "credit_decision_reference": f.get("reference") or "",
                                              "outcome_recorded_by": actor(user, role),
                                              "outcome_date": date.today().isoformat()},

@@ -6,7 +6,8 @@ from ..rules import checks as ch
 from ..rules import parties as P
 from ..rules.registry import norm_ym
 from ..ldu.services import adapters
-from ._common import S, append, collect, collect_dict, need_case, policy, today, wkey
+from ..rules import applicability as dt1
+from ._common import merged_view, S, append, collect, collect_dict, need_case, policy, today, wkey
 
 RECORDABLE = ("kyc", "aml", "sanctions", "idv", "adverse_media", "fca_regulatory")
 
@@ -27,12 +28,27 @@ def _cache_screening_evidence(st, tool_context: ToolContext, party_id: str, chec
     st[k] = cache
 
 
+def _covered(st, pid, kind):
+    if not st.get("dt1_version"):
+        return None
+    marker = (st.get("checklist") or {}).get("media" if kind == "adverse_media" else "checks")
+    if marker != "C" and set(st.get("case_types") or []) != {dt1.DIRECTOR}:
+        return None
+    assessment = dt1.resolve(merged_view(st), policy(), today())
+    row = assessment["items"].get(f"{pid}/{kind}", {})
+    if row.get("decision") == "REUSE":
+        return {"status": "skipped", "reason": "current approved evidence", "item": row,
+                "source": assessment["source"]}
+
+
 def sanctions_screen(party_id: str, tool_context: ToolContext) -> dict:
     """Screen one party, by party_id (from check_register; P-0 is the dealer entity), against the UK
     Sanctions List via external-adapters. Requires the party's official name to be resolved first:
     while `name_resolved` is False (unresolved Companies House discrepancy), screening is blocked so
     an unverified or misspelled name is never marked clear."""
     st = S(tool_context)
+    if (covered := _covered(st, party_id.strip().upper(), "sanctions")):
+        return covered
     p, err = _party(st, party_id)
     if err:
         return err
@@ -69,6 +85,8 @@ def adverse_media_search(party_id: str, tool_context: ToolContext) -> dict:
     external-adapters. A company is also searched on The Gazette by its company number. Any adverse
     signal returns potential_match with source references for human disposition."""
     st = S(tool_context)
+    if (covered := _covered(st, party_id.strip().upper(), "adverse_media")):
+        return covered
     p, err = _party(st, party_id)
     if err:
         return err
@@ -108,6 +126,8 @@ def record_check_result(party_id: str, check: str, result: str, tool_used: str, 
     for kyc and aml when verified active on Companies House. A potential or confirmed match opens a
     hit that only an authorised human can disposition (DT-3)."""
     st = S(tool_context)
+    if result.strip().lower() in ("clear", "unavailable") and (covered := _covered(st, party_id.strip().upper(), check)):
+        return covered
     if err := need_case(st):
         return err
     p, err = _party(st, party_id)
@@ -212,11 +232,11 @@ def check_register(tool_context: ToolContext) -> dict:
     if not st.get("checklist"):
         return {"status": "error", "message": "build the requirement checklist first"}
     pol = policy()
-    reg = ch.mandatory_register(st["checklist"], ch.parties_from_state(st))
-    status = ch.register_status(reg, collect(st, "checks"), collect(st, "hits_open"), today(), pol,
-                                bool(st.get("cra_recorded_by")))
+    view = merged_view(st)
+    assessment = dt1.resolve(view, pol, today())
+    status = dt1.register_status(view, pol, today(), assessment)
     st["check_register"] = status
     summary = {k: sum(1 for s in status if s["status"] == k) for k in
                ("complete", "outstanding", "open", "reperform", "hold", "halted")}
     return {"status": "ok", "summary": summary, "register": status, "hits_open": collect(st, "hits_open"),
-            "cra_recorded": bool(st.get("cra_recorded_by")), "policy_version": pol.version}
+            "cra_recorded": any(r["check"] == "cra" and r["status"] == "complete" for r in status), "policy_version": pol.version}

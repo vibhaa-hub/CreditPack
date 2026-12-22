@@ -31,7 +31,7 @@ def test_concurrency_from_graph(base):
     pairs = impact.concurrent_agents(base)
     c = lambda a, b: frozenset((a, b)) in pairs
     assert c("dd_sanctions_agent", "dd_identity_agent") and c("dd_identity_agent", "dd_adverse_media_agent") and c("dd_sanctions_agent", "dd_adverse_media_agent")
-    assert c("entity_structure_agent", "document_ingestion_agent") and c("entity_structure_agent", "bureau_external_agent")
+    assert c("entity_structure_agent", "document_ingestion_agent") and not c("entity_structure_agent", "bureau_external_agent")
     assert not any("gap_consolidator_agent" in p for p in pairs)
     assert not c("entity_structure_agent", "dd_sanctions_agent")                     # sequential on the same branch
     assert not c("pack_transmit_agent", "post_approval_agent")                      # different workflows

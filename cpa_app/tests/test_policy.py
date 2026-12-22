@@ -1,12 +1,12 @@
 from cpa_agents.rules.policy import NOT_CONFIGURED, from_dict, load_policy
 
 
-def test_shipped_policy_is_all_unset():
+def test_demo_policy_has_explicit_validity_and_unset_unrelated_controls():
     p = load_policy()
-    assert p.version == "0.2-unset"
-    for k in ("registry_result", "credit_reference_result", "sanctions_screening", "idv_result",
-              "adverse_media", "financial_statements"):
-        assert p.get(f"validity_days.{k}") is NOT_CONFIGURED
+    assert p.version == "0.3-dt1-demo"
+    assert p.get("validity_days") == dict(entity_verification=7, party_verification=7,
+        registry_result=90, credit_reference_result=90, sanctions_screening=30, idv_result=365,
+        adverse_media=30, financial_statements=365, kyc=365, aml=180, cra=180)
     assert p.get("review_cadence.set_A") is NOT_CONFIGURED
     assert p.get("tolerances.ownership_percentage_points") is NOT_CONFIGURED
     assert p.get("escalation_criteria") is NOT_CONFIGURED and not p.is_set("recency_window_days")

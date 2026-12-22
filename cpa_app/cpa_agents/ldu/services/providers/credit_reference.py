@@ -37,14 +37,15 @@ def _gazette_company_notices(
     return len(hits), "checked", hits[:3]
 
 
-def lookup(registered_number: str, *, transport: httpx.BaseTransport | None = None) -> dict[str, Any]:
+def lookup(registered_number: str, *, registry=None, transport: httpx.BaseTransport | None = None) -> dict[str, Any]:
     mode = (os.getenv("CPA_CREDIT_REFERENCE_MODE") or "public_proxy").strip().lower()
     if mode in MANUAL_MODES:
         return {"record": None, "provider": "manual credit report", "reason": "mode_manual"}
     if mode != "public_proxy":
         return {"record": None, "provider": "manual credit report", "reason": f"unknown_mode:{mode}"}
 
-    ch = companies_house.lookup(registered_number, transport=transport)
+    shared = registry and (registry.get("entity") or {}).get("registered_number") == registered_number
+    ch = {"record": registry} if shared else companies_house.lookup(registered_number, transport=transport)
     ch_rec = ch.get("record")
     if not ch_rec:
         return {"record": None, "provider": PROVIDER_NAME, "reason": ch.get("reason", "company_unavailable")}
@@ -115,7 +116,7 @@ def lookup(registered_number: str, *, transport: httpx.BaseTransport | None = No
         "insolvency_cases": insolvency_cases,
         "gazette_insolvency_notices": gaz_count,
         "gazette_status": gaz_status,
-        "as_at": date.today().isoformat(),
+        "as_at": ch_rec["retrieved"] if shared else date.today().isoformat(),
         "evidence_items": evidence_items,
     }
     if gaz_notices:
