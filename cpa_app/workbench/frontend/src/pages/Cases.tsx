@@ -6,7 +6,7 @@ import { Alert, Box, Card, Chip, InputAdornment, LinearProgress, Stack, Table, T
 import SearchIcon from "@mui/icons-material/Search";
 import { api, label, type CaseSummary } from "../api";
 import { GateChip, RunChip } from "../components/bits";
-import { ago, plain } from "../words";
+import { ago, localDate, plain } from "../words";
 
 const STAGES = ["all", "new", "preparing", "awaiting people", "with Credit", "post-approval"];
 type SortKey = "case" | "dealer" | "owner" | "stage" | "opened" | "waiting";
@@ -81,7 +81,7 @@ export default function Cases() {
                   <TableCell><GateChip gate={c.gate} /></TableCell>
                   <TableCell><RunChip state={c.run} /></TableCell>
                   <TableCell><Typography variant="body2">{ago(c.created)}</Typography>
-                    <Typography variant="caption" color="text.secondary">{c.created?.slice(0, 10)}</Typography></TableCell>
+                    <Typography variant="caption" color="text.secondary">{localDate(c.created)}</Typography></TableCell>
                   <TableCell>
                     {c.waiting.slice(0, 2).map((w, i) => (
                       <Typography key={i} variant="caption" display="block">

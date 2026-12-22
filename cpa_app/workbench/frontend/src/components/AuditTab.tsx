@@ -688,6 +688,65 @@ function summarizeEvent(e: AuditEvent, parties: Map<string, Party>, docs: Map<st
     return { primary, tags, searchText: `${primary} ${gaps.join(" ")}` };
   }
 
+  if (e.action === "screening_reused") {
+    const rawItems = Array.isArray(det.items) ? det.items.map(String) : [];
+    const checkSet = new Set<string>();
+    const partySet = new Set<string>();
+    for (const item of rawItems) {
+      const [pid, chk] = item.split("/");
+      if (pid) partySet.add(pid);
+      if (chk) checkSet.add(nice(chk));
+    }
+    const checksText = checkSet.size ? Array.from(checkSet).join(", ") : "screening checks";
+    const entityParty = partySet.has("P-0") ? parties.get("P-0")?.name : undefined;
+    const peopleCount = Array.from(partySet).filter((id) => id !== "P-0").length;
+    let whoText = `${partySet.size} part${partySet.size === 1 ? "y" : "ies"}`;
+    if (entityParty && peopleCount > 0) {
+      whoText = `${partySet.size} parties (${entityParty} and ${peopleCount} director${peopleCount === 1 ? "" : "s"})`;
+    } else if (entityParty) {
+      whoText = entityParty;
+    } else if (peopleCount > 0) {
+      whoText = `${peopleCount} director${peopleCount === 1 ? "" : "s"}`;
+    }
+    const src = str(det.source);
+    const primary = `Reused ${checksText} for ${whoText}${src ? ` from ${src}` : ""}`;
+    const tags: Tag[] = [{ text: "Reused", color: "success" }];
+    if (src) tags.push({ text: src, color: "default", variant: "outlined" });
+    return { primary, tags, searchText: `${primary} ${rawItems.join(" ")}` };
+  }
+
+  if (e.action === "registry_finalized") {
+    const act = str(det.action).toUpperCase();
+    const src = str(det.source);
+    const discs = typeof det.discrepancies === "number" ? det.discrepancies : null;
+    const scopes = Array.isArray(det.scopes) ? det.scopes.map(String) : [];
+    const primary = act === "REUSE"
+      ? `Reused approved company & director record${src ? ` from ${src}` : ""} (Companies House skipped)`
+      : act === "TARGETED"
+        ? `Targeted Companies House refresh (${scopes.join(", ") || "officers"})${src ? ` against ${src}` : ""}`
+        : "Full Companies House verification completed";
+    const secondary = discs !== null
+      ? (discs === 0 ? "No discrepancies found" : `${discs} discrepanc${discs === 1 ? "y" : "ies"} found`)
+      : (str(det.reason) || undefined);
+    const tagText = act === "REUSE" ? "Reused" : act === "TARGETED" ? "Targeted refresh" : "Full lookup";
+    const tagColor: Tag["color"] = act === "REUSE" ? "success" : act === "TARGETED" ? "info" : "default";
+    return { primary, secondary, tags: [{ text: tagText, color: tagColor }], searchText: `${primary} ${secondary ?? ""}` };
+  }
+
+  if (e.action === "dt1_decisions") {
+    const acts = (det.activities ?? {}) as Record<string, Rec>;
+    const vals = Object.values(acts);
+    const reused = vals.filter((v) => v?.decision === "REUSE" || v?.decision === "CONFIRMED").length;
+    const fresh = vals.filter((v) => v?.decision === "PERFORM" || v?.decision === "REFRESH").length;
+    const src = str(det.source?.case_id || det.held_source);
+    const primary = reused > 0
+      ? `Evaluated reuse rules: ${reused} reused, ${fresh} new${src ? ` (from ${src})` : ""}`
+      : src
+        ? `Reuse evaluation paused pending open items (prior case ${src})`
+        : `Evaluated requirements: ${fresh} new check${fresh === 1 ? "" : "s"} required`;
+    return { primary, tags: [{ text: "DT-1 rules", color: reused > 0 ? "success" : "info", variant: "outlined" }], searchText: primary };
+  }
+
   if (e.action === "request_captured") {
     const primary = `Captured dealer request text (${det.chars ?? 0} characters)`;
     return { primary, searchText: primary };
@@ -711,7 +770,8 @@ function summarizeEvent(e: AuditEvent, parties: Map<string, Party>, docs: Map<st
 function actionChipColor(e: AuditEvent): Tag["color"] {
   if (e.action === "access_denied" || e.action === "process_failure" || e.action === "run_failed" || e.action === "submission_blocked") return "error";
   if (e.action === "human_decision" || e.action === "credit_query_resolved") return "primary";
-  if (e.action === "agent_complete" || e.action === "run_finished") return "success";
+  if (e.action === "agent_complete" || e.action === "run_finished" || e.action === "screening_reused") return "success";
+  if (e.action === "registry_finalized" || e.action === "dt1_decisions") return "info";
   if (e.action === "tool_result") return resultColor(e.result_status);
   if (e.action === "awaiting_humans" || e.action === "credit_query_raised") return "warning";
   return "default";
@@ -733,15 +793,15 @@ function formatWhen(isoStr: string): { date: string; time: string } {
 
 export default function AuditTab({ d }: Props) {
   const isLiveRun = ["running", "waiting"].includes(d.status.state);
-  const q = useQuery({
-    queryKey: ["audit", d.sid],
-    queryFn: () => api.audit(d.sid),
-    refetchInterval: isLiveRun ? 3000 : false,
-  });
   const [filter, setFilter] = useState("");
   const [actorFilter, setActorFilter] = useState<ActorFilter>("all");
   const [expanded, setExpanded] = useState<Record<number, boolean>>({});
   const [workflowOpen, setWorkflowOpen] = useState(false);
+  const q = useQuery({
+    queryKey: ["audit", d.sid],
+    queryFn: () => api.audit(d.sid),
+    refetchInterval: isLiveRun ? (workflowOpen ? 2000 : 3000) : false,
+  });
 
   const partiesMap = useMemo(() => {
     const m = new Map<string, Party>();
@@ -1023,12 +1083,14 @@ export default function AuditTab({ d }: Props) {
           </Table>
         </TableContainer>
       )}
-      <AuditWorkflowModal
-        open={workflowOpen}
-        onClose={() => setWorkflowOpen(false)}
-        d={d}
-        events={q.data?.events ?? []}
-      />
+      {workflowOpen && (
+        <AuditWorkflowModal
+          open={workflowOpen}
+          onClose={() => setWorkflowOpen(false)}
+          d={d}
+          events={q.data?.events ?? []}
+        />
+      )}
     </Section>
   );
 }

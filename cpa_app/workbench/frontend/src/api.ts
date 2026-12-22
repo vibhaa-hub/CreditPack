@@ -47,6 +47,7 @@ export type CaseDetail = {
 };
 export type ReconValue = { label: string; value: number | string; source: string | null };
 export type ReconItem = {
+  review?: { scenario?: string; title: string; action: string; detail?: string };
   key: string; kind: string; severity: "BLOCK" | "ADVISORY"; period: string | null; field: string | null;
   description: string; values: ReconValue[]; difference: number | null; tolerance: string | null; action: string;
   explained: { explanation: string; by: string; date: string } | null

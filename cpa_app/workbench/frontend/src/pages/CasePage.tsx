@@ -1,33 +1,55 @@
 import { useNavigate, useParams } from "react-router-dom";
-import { Alert, Badge, Box, Button, Card, CardContent, Chip, CircularProgress, LinearProgress, Stack, Step, StepLabel, Stepper,
+import { Alert, Badge, Box, Button, Card, CardContent, CircularProgress, LinearProgress, Stack, Step, StepLabel, Stepper,
   Tab, Tabs, Typography } from "@mui/material";
 import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import SendIcon from "@mui/icons-material/Send";
 import { useCase, useCaseStream, useRun } from "../hooks";
-import { GateChip, RunChip, StatusChip } from "../components/bits";
+import { StatusChip, type Tone } from "../components/bits";
 import { AnalysisTab, AuditTab, ChecksTab, CreditTab, DocumentsTab, EvidenceTab, GateTab, HandoffsTab, NarrativeTab, RequestTab,
   SubmissionTab, TAB_LABELS } from "../components/tabs";
 import { label, type CaseDetail } from "../api";
-import { agentName, plain } from "../words";
+import { agentName, gapTab, nice, plain } from "../words";
 
 const TABS = ["gate", "documents", "evidence", "checks", "analysis", "narrative", "request", "submission", "credit", "handoffs", "audit"] as const;
 
-// what the agents do during preparation, and which agents finish each part
-const STAGES: [string, string[]][] = [
-  ["Intake", ["intake_classifier_agent"]],
-  ["Evidence", ["entity_structure_agent", "document_ingestion_agent", "bureau_external_agent", "dd_summary_agent"]],
-  ["Gaps", ["gap_consolidator_agent"]],
-  ["Request", ["pack_request_agent"]],
-  ["Analysis", ["financial_analysis_agent"]],
-  ["Drafting", ["nd_critic_agent"]],
-  ["Validation", ["pack_validation_agent"]],
-];
+function caseStatus(d: CaseDetail): { label: string; tone: Tone } {
+  const { state: st, status, gate } = d;
+  const active = ["running", "waiting", "queued"].includes(status.state);
+  const outcome = st.credit_outcome;
+  if (outcome === "declined") return { label: "Declined", tone: "error" };
+  if (outcome === "referred") return { label: "Referred", tone: "warning" };
+  if (outcome === "approved" || outcome === "approved with conditions") {
+    const handoffs: { status: string; reason?: string; approved_terms?: Record<string, unknown> }[] = st.handoffs ?? [];
+    if (!handoffs.length) return { label: label(outcome), tone: "info" };
+
+    // Keep the header and last progress step aligned with the post-approval closure checks.
+    const conditions: { condition: string; status: string; evidence?: string }[] = st.conditions_status ?? [];
+    const satisfied = conditions.length === (st.conditions ?? []).length &&
+      (outcome !== "approved with conditions" || conditions.length > 0) &&
+      conditions.every((c, i) => c.condition === st.conditions[i] && c.status === "satisfied" && c.evidence?.trim());
+    const complete = handoffs.every(h =>
+      (h.status === "complete" || (h.status === "closed" && h.reason?.trim())) &&
+      Object.keys(st.approved_terms ?? {}).every(k => h.approved_terms?.[k] === st.approved_terms[k]));
+    if (complete && satisfied) return { label: "Completed", tone: "success" };
+    if (!satisfied) return { label: "Awaiting condition evidence", tone: "warning" };
+    return { label: "Post-approval in progress", tone: "info" };
+  }
+  if (st.submitted) {
+    if (d.queries.some(q => q.status !== "resolved")) return { label: "Credit query open", tone: "warning" };
+    return { label: "Sent to Credit", tone: "info" };
+  }
+  if (active) return { label: status.workflow === "submission" ? "Sending to Credit" : "Preparing", tone: "info" };
+  if (["failed", "interrupted"].includes(status.state)) return { label: "Needs attention", tone: "warning" };
+  if (gate?.submission_may_be_authorised ?? ["PASS", "ADVISORY"].includes(st.gate_status)) {
+    return { label: st.submission_authorised_by ? "Ready to send" : "Ready for authorisation", tone: "info" };
+  }
+  if (st.gate_status || d.waiting.length || gate?.gaps.length) return { label: "Awaiting human action", tone: "warning" };
+  return { label: "New", tone: "default" };
+}
 
 /** The case's whole life, start to finish; each step is done only when the record says so. */
-function lifecycle(d: CaseDetail): { steps: string[]; active: number; failed: number | null } {
+function lifecycle(d: CaseDetail, completed: boolean): { steps: string[]; active: number; failed: number | null } {
   const st = d.state;
-  const approved = ["approved", "approved with conditions"].includes(st.credit_outcome);
-  const handoffs: { status: string }[] = st.handoffs ?? [];
   const done = [
     true,
     !!st.gate_status,
@@ -35,7 +57,7 @@ function lifecycle(d: CaseDetail): { steps: string[]; active: number; failed: nu
     !!st.submission_authorised_by || !!st.submitted,
     !!st.submitted,
     !!st.credit_outcome,
-    approved && handoffs.length > 0 && handoffs.every((h) => ["complete", "closed"].includes(h.status)),
+    completed,
   ];
   const steps = ["Opened", "Prepared by agents", "Reviews and checks", "Authorised", "Sent to Credit", "Credit decision", "Post-approval"];
   const active = done.indexOf(false);
@@ -51,12 +73,15 @@ export default function CasePage() {
   if (q.isLoading) return <Box sx={{ display: "grid", placeItems: "center", py: 10 }}><CircularProgress /></Box>;
   if (q.isError || !q.data) return <Alert severity="error">{String(q.error ?? "Case not found")}</Alert>;
   const d = q.data, st = d.state, p = d.permissions, running = d.status.state === "running" || d.status.state === "waiting";
-  const done = new Set(d.status.workflow === "preparation" || st.gate_status ? d.status.agents_completed : []);
-  const prepRunning = running && d.status.workflow === "preparation";
-  const activeStage = STAGES.findIndex(([, agents]) => !agents.every((a) => done.has(a)));
   const current = TABS.includes(tab as (typeof TABS)[number]) ? tab : "gate";
-  const life = lifecycle(d);
-  const waitingOn = (t: string) => d.waiting.filter((w) => w.tab === t).length;
+  const badge = caseStatus(d);
+  const life = lifecycle(d, badge.label === "Completed");
+  const waitingOn = (t: string) => {
+    const waitingCount = d.waiting.filter((w) => w.tab === t).length;
+    if (st.submitted || !d.gate?.gaps?.length) return waitingCount;
+    const gapCount = d.gate.gaps.filter((g) => gapTab(g) === t).length;
+    return Math.max(waitingCount, gapCount);
+  };
 
   return (
     <Stack spacing={2}>
@@ -68,11 +93,10 @@ export default function CasePage() {
               <Typography variant="h5">{st.case_id ?? "New case"} <Typography component="span" color="text.secondary" variant="h6">{st.dealer_name ? `· ${st.dealer_name}` : ""}</Typography></Typography>
               <Stack direction="row" spacing={1} sx={{ mt: 1 }} flexWrap="wrap" useFlexGap alignItems="center">
                 <Typography variant="body2" color="text.secondary">Owner <b>{d.owner}</b></Typography>
-                {(st.case_types ?? []).map((t: string) => <Chip key={t} size="small" label={label(t)} />)}
-                <GateChip gate={st.gate_status} />
-                <RunChip state={d.status.state} />
-                {st.submitted && <StatusChip tone="info" label={`Sent to Credit · pack version ${st.submitted.pack_version}`} />}
-                {st.credit_outcome && <StatusChip tone={st.credit_outcome === "declined" ? "error" : "success"} label={label(st.credit_outcome)} />}
+                {!!st.case_types?.length && <Typography variant="body2" color="text.secondary">
+                  {st.case_types.map((t: string) => label(t)).join(", ")}
+                </Typography>}
+                <Box role="status"><StatusChip {...badge} /></Box>
               </Stack>
             </Box>
             <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
@@ -95,18 +119,11 @@ export default function CasePage() {
                     optional={i === life.failed ? <Typography variant="caption" color="error">Declined</Typography> : undefined}>{name}</StepLabel>
                 </Step>))}
             </Stepper>
+            <Typography variant="caption" color="text.secondary">
+              Automation: {nice(d.status.state)}
+              {st.submitted?.pack_version && <> · Sent to Credit with pack version {st.submitted.pack_version}</>}
+            </Typography>
           </Box>
-          {prepRunning && (
-            <Box sx={{ mt: 2, p: 1.5, border: 1, borderColor: "divider", borderRadius: 2 }}>
-              <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1 }}>
-                Preparation: step {Math.min((activeStage < 0 ? STAGES.length : activeStage) + 1, STAGES.length)} of {STAGES.length}
-                {d.status.agents_completed.length ? ` · last finished: ${agentName(d.status.agents_completed.at(-1)!)}` : ""}
-              </Typography>
-              <Stepper activeStep={activeStage < 0 ? STAGES.length : activeStage}>
-                {STAGES.map(([name]) => <Step key={name}><StepLabel>{name}</StepLabel></Step>)}
-              </Stepper>
-            </Box>
-          )}
           {d.status.error && <Alert severity="error" sx={{ mt: 2 }}>The last run failed: {plain(d.status.error)}</Alert>}
           {d.status.state === "waiting" && <Alert severity="info" sx={{ mt: 2 }}>Waiting for {d.status.waiting_on ? agentName(d.status.waiting_on) : "a worker"}: nothing is running that part yet. The run continues when it starts.</Alert>}
           {d.status.state === "interrupted" && <Alert severity="warning" sx={{ mt: 2 }}>The last run was interrupted. Work up to the last finished step is saved; run it again to continue.</Alert>}

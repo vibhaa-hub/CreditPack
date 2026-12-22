@@ -123,6 +123,8 @@ export const nice = (v: unknown): string => {
 const AGENTS: Record<string, string> = {
   intake_classifier_agent: "Intake", entity_structure_agent: "Entity & ownership",
   document_ingestion_agent: "Document reading", bureau_external_agent: "Screening & registry",
+  dd_sanctions_agent: "Sanctions screening", dd_identity_agent: "Identity & KYC",
+  dd_adverse_media_agent: "Adverse media",
   dd_summary_agent: "Due diligence summary", gap_consolidator_agent: "Gap review",
   pack_request_agent: "Lending request", financial_analysis_agent: "Financial analysis",
   nd_critic_agent: "Narrative drafting", pack_validation_agent: "Pack validation",
@@ -153,17 +155,37 @@ const ACTIONS: Record<string, string> = {
   submission_gate: "Submission check", submission_blocked: "Submission blocked", credit_query_raised: "Credit query",
   credit_query_resolved: "Query resolved", access_denied: "Refused", process_failure: "Refused (out of date)",
   request_captured: "Request captured", signed_in: "Signed in", signed_out: "Signed out",
+  screening_reused: "Reused screening", registry_finalized: "Registry check", dt1_decisions: "DT-1 evaluation",
 };
 export const actionName = (a: string) => ACTIONS[a] ?? label(a);
 
 // ---- dates ----
+function parseIso(iso: string | null | undefined): Date | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/** Local calendar date (YYYY-MM-DD) so the displayed date always matches ago(). */
+export function localDate(iso: string | null | undefined): string {
+  const d = parseIso(iso);
+  if (!d) return iso?.slice(0, 10) ?? "";
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+/** Calendar-day difference in the user's local timezone (never shows "today" for yesterday's date). */
 export function ago(iso: string | null | undefined): string {
-  if (!iso) return "";
-  const t = Date.parse(iso);
-  if (Number.isNaN(t)) return "";
-  const days = Math.floor((Date.now() - t) / 86_400_000);
+  const d = parseIso(iso);
+  if (!d) return "";
+  const now = new Date();
+  const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const dateUtc = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  const days = Math.round((todayUtc - dateUtc) / 86_400_000);
   if (days <= 0) return "today";
-  if (days === 1) return "1 day ago";
+  if (days === 1) return "yesterday";
   if (days < 60) return `${days} days ago`;
   return `${Math.floor(days / 30)} months ago`;
 }
