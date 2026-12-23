@@ -14,3 +14,6 @@
 
 - [x] 3.1 Run `npm run build` (`tsc -b && vite build`) in `cpa_app/workbench/frontend` and confirm zero TypeScript or bundler errors.
 - [x] 3.2 Run `openspec validate "audit-visual-workflow"` to confirm all OpenSpec artifacts pass validation.
+
+## 4. Human Gates
+- [x] 4.1 Derive six live groups and role-aware tasks, connect the inspector and queue, and verify permissions, transitions, build and specs.

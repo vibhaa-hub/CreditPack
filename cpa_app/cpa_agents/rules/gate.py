@@ -215,7 +215,7 @@ def evaluate(state: dict, policy: Policy, as_at: str | None = None) -> dict:
     if registry.get("invalid"):
         gaps.append(_gap("R1", registry["invalid"], "refresh registry verification before submission"))
     if state.get("registration_resolution") and not state.get("registered_number"):
-        gaps.append(_gap("R1", "company number unresolved", "obtain the company number and rerun intake"))
+        gaps.append(_gap("R1", "company number unresolved", "obtain the company number and rerun intake", requirement="registration"))
     if registry.get("action") and not registry.get("compared") and (state.get("registry_record") or {}).get("entity"):
         gaps.append(_gap("R1", "registry comparison pending", "compare all submitted parties"))
     confirmed = assessment["activities"].get("request", {}).get("decision") == "CONFIRMED"
@@ -227,7 +227,7 @@ def evaluate(state: dict, policy: Policy, as_at: str | None = None) -> dict:
         else:
             info_name = _INFO_LABELS.get(cls, cls.replace("_", " ").capitalize())
             info_action = _INFO_ACTIONS.get(cls, f"Case Owner to capture {cls.replace('_', ' ')} information with its source in Documents (REQ-015)")
-            gaps.append(_gap("R1", f"{info_name} missing", info_action))
+            gaps.append(_gap("R1", f"{info_name} missing", info_action, info_class=cls))
     for cls in sorted(cond_info - have):
         advisories.append(_gap("R7", f"conditional information not captured: {cls}",
                                "confirm it is unchanged since the last case or refresh it", "ADVISORY"))
@@ -240,7 +240,7 @@ def evaluate(state: dict, policy: Policy, as_at: str | None = None) -> dict:
             done += 1
         else:
             gaps.append(_gap("R1", f"mandatory template section missing: {s}",
-                             f"draft the {s.replace('_', ' ')} section and have the owner accept it"))
+                             f"draft the {s.replace('_', ' ')} section and have the owner accept it", section=s))
     for s in OPTIONAL_SECTIONS:
         if s not in sections:
             advisories.append(_gap("R7", f"optional section empty: {s}",
@@ -252,7 +252,7 @@ def evaluate(state: dict, policy: Policy, as_at: str | None = None) -> dict:
         if confirmed or state.get(key):
             done += 1
         else:
-            gaps.append(_gap("R1", f"{what} missing", action))
+            gaps.append(_gap("R1", f"{what} missing", action, requirement=key))
     # credit reference result (REQ-081): required only where policy says so; unset is a config gap
     cr = state.get("credit_reference") or {}
     cr_required = policy.get("credit_reference_required")
@@ -263,7 +263,7 @@ def evaluate(state: dict, policy: Policy, as_at: str | None = None) -> dict:
         else:
             gaps.append(_gap("R1", "credit reference result missing",
                              "run the bureau search (consent to searches must be on file, REQ-012), or record "
-                             "a manual alternative with evidence (REQ-092)"))
+                             "a manual alternative with evidence (REQ-092)", requirement="credit_reference"))
     elif cr_required is NOT_CONFIGURED and not cr:
         advisories.append(_gap("R7", "no credit reference result on file; whether one is required is NOT CONFIGURED",
                                "policy owner to set credit_reference_required in policy.yaml", "ADVISORY"))
@@ -271,7 +271,7 @@ def evaluate(state: dict, policy: Policy, as_at: str | None = None) -> dict:
     pa = state.get("pricing_authorised_by")
     if pa and lr.get("preparer") and str(pa).strip().lower() == str(lr["preparer"]).strip().lower():
         gaps.append(_gap("R1", "pricing authorised by its preparer (BR-E02)",
-                         "obtain authorisation from a different authorised role"))
+                         "obtain authorisation from a different authorised role", requirement="pricing_authorised_by"))
 
     # ---- R2 mandatory check outstanding ----
     status = dt1.register_status(state, policy, as_at, assessment) if checklist else []
@@ -336,25 +336,25 @@ def evaluate(state: dict, policy: Policy, as_at: str | None = None) -> dict:
     for name, sec in sorted(sections.items()):
         if not sec.get("reviewed"):
             gaps.append(_gap("R4", f"narrative not accepted by the case owner: {name}",
-                             "case owner to accept, amend or reject the section (REQ-052)"))
+                             "case owner to accept, amend or reject the section (REQ-052)", section=name))
         if find_decision_language(sec.get("text", "")):
             gaps.append(_gap("R4", f"decision language in {name} (BR-D12)",
-                             "remove any statement or implication of a credit decision"))
+                             "remove any statement or implication of a credit decision", section=name))
         if not sec.get("evidence") and sec.get("label") != "human":
             gaps.append(_gap("R4", f"uncited drafted text in {name} (ARCH-G08)",
-                             "link each assertion to evidence, or have a named human author it"))
+                             "link each assertion to evidence, or have a named human author it", section=name))
 
     # ---- R5 numbers inconsistent between sections ----
     measures = state.get("measures") or {}
     for name, sec in sorted(sections.items()):
         for key, val, m in figure_mismatches(sec.get("text", ""), measures):
             gaps.append(_gap("R5", f"{name} states {key} {val}, analysis shows {m}",
-                             "correct the section to the computed figure"))
+                             "correct the section to the computed figure", section=name))
     for name, sec in sorted(sections.items()):
         for amt in unsupported_amounts(sec.get("text", ""), state):
             gaps.append(_gap("R5", f"{name} states amount {amt}, which matches no figure in the case "
                                    f"(lending request {float(lr.get('amount') or 0):,.0f})",
-                             "correct the amount to the lending request or the evidenced figure"))
+                             "correct the amount to the lending request or the evidenced figure", section=name))
     # numbers inconsistent between sources: tie-outs, versions, documents, unaudited basis (REQ-044)
     for it in reconcile.run(state, policy):
         if it["explained"]:
@@ -405,7 +405,7 @@ def evaluate(state: dict, policy: Policy, as_at: str | None = None) -> dict:
                                        "ADVISORY", exception=exc))
             else:
                 gaps.append(_gap("R6", f"{label} past validity ({v['display']})",
-                                 f"{v['action']}, or record an authorised exception (BR-E04)", item=label))
+                                 f"{v['action']}, or record an authorised exception (BR-E04)", item=label, requirement="credit_reference"))
         elif v["stale"] is None:
             advisories.append(_gap("R7", f"cannot confirm {label} is current: validity NOT CONFIGURED (OQ-06)",
                                    "policy owner to set DT-5 validity periods", "ADVISORY"))
@@ -418,7 +418,7 @@ def evaluate(state: dict, policy: Policy, as_at: str | None = None) -> dict:
     for d in state.get("registry_discrepancies") or []:
         if not d.get("resolved_by"):
             d_reason, d_action = _format_discrepancy_gap(d)
-            gaps.append(_gap("R1", d_reason, d_action))
+            gaps.append(_gap("R1", d_reason, d_action, requirement="discrepancy"))
     if reg_unavailable:
         if not rv:
             gaps.append(_gap("R1", "registry verification outstanding: the registry lookup was unavailable",

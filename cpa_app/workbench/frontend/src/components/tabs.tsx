@@ -79,7 +79,9 @@ export function progressSteps(d: CaseDetail): Step[] {
     label: "Screening matches reviewed", done: hits === 0, tab: "checks",
     detail: hits ? `${hits} waiting for review` : `${disp} reviewed`
   });
-  out.push({ label: "Customer risk assessment recorded", done: !!g?.check_register?.some((r: Any) => r.check === "cra" && r.status === "complete"), tab: "checks" });
+  const cra = d.human_tasks?.find(task => task.action === "record_cra");
+  if (cra) out.push({ label: "Customer risk assessment", done: !["pending", "blocked"].includes(cra.status),
+    detail: cra.status === "excepted" ? "Exception approved" : nice(cra.status), tab: "checks" });
   if (st.registry_record?.status === "unavailable") out.push({
     label: "Manual registry verification recorded",
     done: !!st.registry_verification, tab: "evidence",
@@ -170,6 +172,7 @@ export function GateTab({ d }: P) {
   const g = d.gate;
   const tone = g?.result === "PASS" ? "success.main" : g?.result === "ADVISORY" ? "warning.main" : "error.main";
   const canExcept = (g?.gaps ?? []).filter(exceptionable);
+  const pricing = d.human_tasks?.find(t => t.group === "pricing");
   const financialItems = new Map((d.reconciliation ?? []).map(item => [item.key, item]));
   const byRule = new Map<string, Gap[]>();
   for (const x of g?.gaps ?? []) byRule.set(x.rule, [...(byRule.get(x.rule) ?? []), x]);
@@ -210,15 +213,17 @@ export function GateTab({ d }: P) {
                         <TableBody>
                           {gaps.map((x, i) => {
                             const review = financialItems.get(x.item ?? "")?.review;
-                            const roles = gapRoles(x);
-                            const tab = gapTab(x);
+                            const terms = ["lending_request", "pricing_authorised_by"].includes(x.requirement ?? "") ? pricing : undefined;
+                            const roles = terms ? (terms.blocked_by?.length ? terms.blocked_by : terms.roles)
+                              .map(label => ({ label, color: "primary" as const })) : gapRoles(x);
+                            const tab = terms?.tab ?? gapTab(x);
                             return (
                               <TableRow key={i} hover sx={{ "& > td": { verticalAlign: "top", py: 1.1, px: 1.25 } }}>
                                 <TableCell sx={{ wordBreak: "break-word", lineHeight: 1.4 }}>{plain(review?.detail ?? review?.title ?? x.reason)}</TableCell>
                                 <TableCell sx={{ wordBreak: "break-word", lineHeight: 1.4 }}>
                                   <Stack spacing={0.75}>
                                     <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.4 }}>
-                                      {plain(review?.action ?? x.action)}
+                                      {plain(terms?.item ?? review?.action ?? x.action)}
                                     </Typography>
                                     <Stack direction="row" spacing={0.6} flexWrap="wrap" useFlexGap>
                                       {roles.map((role) => (
@@ -383,7 +388,7 @@ export function GateTab({ d }: P) {
           {d.waiting.length === 0 ? <Empty>Nothing.</Empty> : (
             <List dense disablePadding>{d.waiting.map((w, i) => (
               <ListItem key={i} disableGutters secondaryAction={<GoTo sid={d.sid} tab={w.tab}>Open</GoTo>}>
-                <ListItemText primary={plain(w.item)} secondary={me.data?.roles[w.role] ?? label(w.role)} sx={{ pr: 9 }} />
+                <ListItemText primary={plain(w.item)} secondary={w.roles?.join(" or ") ?? me.data?.roles[w.role] ?? label(w.role)} sx={{ pr: 9 }} />
               </ListItem>))}</List>)}
         </Section>
         {g && (canExcept.length > 0 || d.permissions.authorise_exception?.allowed) && (
@@ -1011,7 +1016,13 @@ export function NarrativeTab({ d }: P) {
 export function RequestTab({ d }: P) {
   const st = d.state, lr = st.lending_request, act = useAct(d.sid), p = d.permissions;
   const decision = st.applicability?.activities?.request?.decision;
-  if (decision === "CONFIRM" || decision === "CONFIRMED") {
+  const pricingTask = d.human_tasks?.find(t => t.group === "pricing");
+  if (pricingTask?.status === "blocked" && pricingTask.blocked_by?.length) {
+    return <Section title="Pricing & terms" sub={`Waiting on ${pricingTask.blocked_by.join(" or ")}`}>
+      <Alert severity="warning" action={<GoTo sid={d.sid} tab={pricingTask.tab}>Open Checks</GoTo>}>{pricingTask.item}.</Alert>
+    </Section>;
+  }
+  if (!lr && (decision === "CONFIRM" || decision === "CONFIRMED")) {
     const source = st.applicability.source;
     return <Section title="Review approved terms" sub={source.case_id + " / version " + source.version}>
       <KV rows={Object.entries(source.terms).map(([key, value]) => [label(key), String(value)] as [string, string])} />

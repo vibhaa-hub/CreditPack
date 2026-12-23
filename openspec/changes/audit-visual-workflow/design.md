@@ -36,3 +36,6 @@ See [proposal.md](proposal.md) for motivation. The real backend orchestration in
 
 - **[Risk] SVG connectors lagging briefly during font load or dynamic resize** → **Mitigation:** Recompute connector coordinates inside `ResizeObserver` on the canvas container plus on `mode` and `visibleNodeKey` changes.
 - **[Risk] Long workflows needing horizontal travel at 85% zoom** → **Mitigation:** Smooth click-drag panning anywhere on the canvas + 1-click **Fit** button that computes exact fit-to-viewport zoom.
+
+## Stage 9 extension
+The approved extension adds a read-only projection to the existing API. The original frontend-only constraint applies to the initial diagram. Use the current gate, financial review and permissions on each refresh. Keep all writes in existing forms. Group by activity and show roles per task. One action can have several eligible roles. Keep Credit decisions and post-approval separate.

@@ -61,7 +61,7 @@ def test_dealer_borrowing_review():
     version = {**VERSIONS[0], "basis": "dealer_stated", "figures": {"total_borrowings": 5000}}
     tasks = waiting_on({"financial_statement_versions": [version]})
     assert tasks == [{"item": "Review the dealer's borrowing amount (31 December 2025)",
-                      "role": "account_manager", "tab": "analysis"}]
+                      "role": "account_manager", "tab": "analysis", "roles": ["Account Manager", "Wholesale Manager"]}]
 
 
 def test_request_only_borrowing_notice_tracks_uploads():

@@ -52,7 +52,7 @@ const blink = keyframes`
 `;
 
 const CARD_W = 260;
-const CARD_H = 124;
+const CARD_H = 132;
 const COL_GAP = 56;
 const ROW_GAP = 16;
 const PAD_X = 32;
@@ -195,6 +195,14 @@ const WorkflowNodeCard = memo(function WorkflowNodeCard({
   return (
     <div
       data-workflow-node="true"
+      role="button"
+      tabIndex={0}
+      onKeyDown={event => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onSelect(def.id);
+        }
+      }}
       onClick={(e) => {
         e.stopPropagation();
         onSelect(def.id);
@@ -239,7 +247,7 @@ const WorkflowNodeCard = memo(function WorkflowNodeCard({
         <div style={{ minWidth: 0, flex: 1 }}>
           <div
             style={{
-              fontSize: 12.5,
+              fontSize: 14,
               fontWeight: 700,
               lineHeight: 1.25,
               color: theme.palette.text.primary,
@@ -250,15 +258,18 @@ const WorkflowNodeCard = memo(function WorkflowNodeCard({
             {def.title}
           </div>
           <div
+            title={(!isBaseline && state?.responsible) || def.roleHint}
             style={{
-              fontSize: 10.5,
-              lineHeight: 1.25,
-              color: theme.palette.text.secondary,
+              display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden",
+              fontSize: 12.5,
+              fontWeight: def.kind === "human" ? 600 : 400,
+              lineHeight: 1.3,
+              color: def.kind === "human" ? theme.palette.primary.main : theme.palette.text.secondary,
               marginTop: 2,
               overflowWrap: "break-word",
             }}
           >
-            {def.roleHint || (def.kind === "orchestrator" ? "Orchestrator" : def.kind === "human" ? "Human" : "AI Agent")}
+            {(!isBaseline && state?.responsible) || def.roleHint || (def.kind === "orchestrator" ? "Orchestrator" : def.kind === "human" ? "Human Gate" : "AI Agent")}
           </div>
         </div>
         {!isBaseline && (
@@ -270,7 +281,7 @@ const WorkflowNodeCard = memo(function WorkflowNodeCard({
 
       <div
         style={{
-          fontSize: 11,
+          fontSize: 12.5,
           lineHeight: 1.3,
           color: theme.palette.text.secondary,
           display: "-webkit-box",
@@ -365,6 +376,12 @@ export default function WorkflowCanvas({
     });
 
     const edges = WORKFLOW_EDGES.filter((e) => visibleIds.has(e.from) && visibleIds.has(e.to));
+    if (visibleIds.has("post_closure") && !visibleIds.has("post_conditions")) {
+      edges.push({ from: "post_handoffs", to: "post_closure" });
+    }
+    if (!WORKFLOW_NODES.some(n => n.stageId === "human_reviews" && visibleIds.has(n.id))) {
+      edges.push({ from: "pack_validation_agent", to: "pack_transmit_agent" });
+    }
     const nodes = activeStages.flatMap((s) => s.nodes);
     return { width, height, rects, stageHeaders, edges, nodes };
   }, [workflow, isBaseline]);
@@ -473,7 +490,9 @@ export default function WorkflowCanvas({
               const x2 = dst.x - 4;
               const y2 = dst.y + dst.h / 2;
               const dx = Math.max(28, (x2 - x1) * 0.48);
-              const dPath = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+              const dPath = src.x === dst.x
+                ? `M ${src.x + src.w / 2} ${src.y + src.h} V ${dst.y - 3}`
+                : `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
 
               const srcSt = workflow.nodesById.get(edge.from)?.status ?? "not_started";
               const dstSt = workflow.nodesById.get(edge.to)?.status ?? "not_started";

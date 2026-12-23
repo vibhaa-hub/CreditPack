@@ -32,3 +32,6 @@ The Audit tab currently presents a chronological table of events that is thoroug
   - `src/components/AuditTab.tsx`
 - **Zero backend or API changes**: consumes existing `/api/cases/{sid}`, `/api/cases/{sid}/audit`, and `/api/cases/{sid}/stream` endpoints.
 - **Zero new npm runtime dependencies**.
+
+## Stage 9 extension
+Expose the six approved Human Gates groups and individual task permissions through existing case and queue endpoints.

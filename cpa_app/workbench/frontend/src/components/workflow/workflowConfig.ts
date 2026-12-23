@@ -93,7 +93,7 @@ export const WORKFLOW_NODES: WorkflowNodeDef[] = [
     subtitle: "Orchestrator captures request & documents",
     roleHint: "Orchestrator",
     icon: "case_open",
-    systemActions: ["request_captured", "run_started"],
+    systemActions: ["request_captured"],
     tab: "documents",
   },
 
@@ -125,6 +125,7 @@ export const WORKFLOW_NODES: WorkflowNodeDef[] = [
     roleHint: "Entity Agent",
     icon: "entity",
     agents: ["entity_structure_agent"],
+    systemActions: ["registry_finalized"],
     tab: "evidence",
     toolGroups: [
       { id: "parties", label: "Record parties", tools: ["record_party"] },
@@ -151,7 +152,7 @@ export const WORKFLOW_NODES: WorkflowNodeDef[] = [
     ],
   },
 
-  // Stage 4: Screening & Bureau (Branch A: DD Screening + Summary | Branch B: Bureau & Credit Ref)
+  // Stage 4: Screening followed by bureau once documents are ready
   {
     id: "due_diligence_screening",
     stageId: "screen",
@@ -161,7 +162,7 @@ export const WORKFLOW_NODES: WorkflowNodeDef[] = [
     roleHint: "DD Agents + Orchestrator",
     icon: "screening",
     agents: ["dd_sanctions_agent", "dd_identity_agent", "dd_adverse_media_agent", "dd_summary_agent"],
-    systemActions: ["merge_due_diligence"],
+    systemActions: ["merge_due_diligence", "screening_reused"],
     tab: "checks",
     toolGroups: [
       { id: "sanctions", label: "UK Sanctions", tools: ["sanctions_screen"] },
@@ -198,7 +199,7 @@ export const WORKFLOW_NODES: WorkflowNodeDef[] = [
     roleHint: "Orchestrator",
     icon: "orchestrator",
     agents: ["gap_consolidator_agent"],
-    systemActions: ["merge_evidence"],
+    systemActions: ["merge_evidence", "dt1_decisions"],
     tab: "gate",
     toolGroups: [
       { id: "info_gaps", label: "Check info gaps", tools: ["list_info_gaps"] },
@@ -281,71 +282,19 @@ export const WORKFLOW_NODES: WorkflowNodeDef[] = [
     ],
   },
 
-  // Stage 9: Individual Human Reviews & Approvals
-  {
-    id: "human_discrepancy",
-    stageId: "human_reviews",
-    kind: "human",
-    title: "Discrepancy Resolution",
-    subtitle: "Resolve Companies House mismatches",
-    roleHint: "Onboarding Analyst",
-    icon: "discrepancy",
-    tab: "evidence",
-    conditional: true,
-  },
-  {
-    id: "human_screening",
-    stageId: "human_reviews",
-    kind: "human",
-    title: "Screening Disposition",
-    subtitle: "Review sanctions / adverse media hits",
-    roleHint: "Financial Crime Analyst",
-    icon: "disposition",
-    tab: "checks",
-    conditional: true,
-  },
-  {
-    id: "human_manual_checks",
-    stageId: "human_reviews",
-    kind: "human",
-    title: "Manual KYC / AML / IDV",
-    subtitle: "Complete manual party checks",
-    roleHint: "Onboarding / FinCrime",
-    icon: "manual_checks",
-    tab: "checks",
-    conditional: true,
-  },
-  {
-    id: "human_narrative",
-    stageId: "human_reviews",
-    kind: "human",
-    title: "Narrative Review",
-    subtitle: "Accept drafted pack sections",
-    roleHint: "Case Owner",
-    icon: "review",
-    tab: "narrative",
-    conditional: true,
-  },
-  {
-    id: "human_pricing",
-    stageId: "human_reviews",
-    kind: "human",
-    title: "Pricing Approval",
-    subtitle: "Authorise pricing & terms",
-    roleHint: "Pricing Authority",
-    icon: "pricing",
-    tab: "request",
-  },
-  {
-    id: "human_submission_auth",
-    stageId: "human_reviews",
-    kind: "human",
-    title: "Submission Authorisation",
-    subtitle: "Approve pack for Credit",
-    roleHint: "Case Owner",
-    icon: "authorise",
-    tab: "submission",
-  },
+  // Stage 9: Roles and destinations are specific to each task.
+  { id: "human_documents", stageId: "human_reviews", kind: "human", title: "Documents & Verification",
+    roleHint: "Case Owner / Onboarding Analyst", subtitle: "Documents, consent, parties and credit reports", icon: "documents", conditional: true },
+  { id: "human_risk", stageId: "human_reviews", kind: "human", title: "Risk & Compliance",
+    roleHint: "Onboarding Analyst / Financial Crime Analyst", subtitle: "CRA, party checks and screening matches", icon: "manual_checks", conditional: true },
+  { id: "human_financial", stageId: "human_reviews", kind: "human", title: "Financial Review",
+    roleHint: "Case Owner", subtitle: "Review financial evidence and explain differences", icon: "financial", conditional: true },
+  { id: "human_pack", stageId: "human_reviews", kind: "human", title: "Credit Pack Review",
+    roleHint: "Case Owner", subtitle: "Review and correct pack sections", icon: "review", conditional: true },
+  { id: "human_pricing", stageId: "human_reviews", kind: "human", title: "Pricing & Terms",
+    roleHint: "Pricing Authority / Case Owner", subtitle: "Authority approves pricing. Owner confirms unchanged terms.", icon: "pricing", conditional: true },
+  { id: "human_submission", stageId: "human_reviews", kind: "human", title: "Submission Approval",
+    roleHint: "Case Owner", subtitle: "Check readiness and authorise submission", icon: "authorise", conditional: true },
 
   // Stage 10: Orchestrator Submission Gate & Pack Transmit
   {
@@ -371,7 +320,7 @@ export const WORKFLOW_NODES: WorkflowNodeDef[] = [
     stageId: "credit_decision",
     kind: "human",
     title: "Credit Decision",
-    subtitle: "Approve, approve with conditions, or decline",
+    subtitle: "Review queries, approve, refer or decline",
     roleHint: "Credit Underwriter",
     icon: "credit",
     tab: "credit",
@@ -384,7 +333,7 @@ export const WORKFLOW_NODES: WorkflowNodeDef[] = [
     kind: "agent",
     title: "Post-Approval Handoffs",
     subtitle: "Initiate & complete operations handoffs",
-    roleHint: "Post-Approval Agent · Ops",
+    roleHint: "Case Owner / Operations",
     icon: "handoffs",
     agents: ["post_approval_agent"],
     tab: "handoffs",
@@ -399,7 +348,7 @@ export const WORKFLOW_NODES: WorkflowNodeDef[] = [
     kind: "human",
     title: "Conditions of Approval",
     subtitle: "Satisfy credit conditions",
-    roleHint: "Case Owner / Ops",
+    roleHint: "Operations",
     icon: "conditions",
     tab: "handoffs",
     conditional: true,
@@ -410,7 +359,7 @@ export const WORKFLOW_NODES: WorkflowNodeDef[] = [
     kind: "orchestrator",
     title: "Case Closure",
     subtitle: "Closure check & next review date",
-    roleHint: "Post-Approval · Ops",
+    roleHint: "Operations",
     icon: "closure",
     agents: ["post_approval_agent"],
     tab: "handoffs",
@@ -430,46 +379,33 @@ export const WORKFLOW_EDGES: WorkflowEdgeDef[] = [
   { from: "intake_classifier_agent", to: "entity_structure_agent" },
   { from: "intake_classifier_agent", to: "document_ingestion_agent" },
 
-  // Branch A: Entity -> Due Diligence Screening | Branch B: Documents -> Bureau
+  // Bureau waits for both the due diligence and document branches.
   { from: "entity_structure_agent", to: "due_diligence_screening" },
   { from: "document_ingestion_agent", to: "bureau_external_agent" },
 
   // Join at Orchestrator Merge & Gaps
-  { from: "due_diligence_screening", to: "orchestrator_merge_gaps" },
+  { from: "due_diligence_screening", to: "bureau_external_agent" },
   { from: "bureau_external_agent", to: "orchestrator_merge_gaps" },
 
   // Orchestrator Merge -> Request & Financial Analysis
   { from: "orchestrator_merge_gaps", to: "pack_request_agent" },
-  { from: "orchestrator_merge_gaps", to: "financial_analysis_agent" },
+  { from: "pack_request_agent", to: "financial_analysis_agent" },
 
   // Request & Financial Analysis -> Narrative Drafting
-  { from: "pack_request_agent", to: "narrative_drafting" },
   { from: "financial_analysis_agent", to: "narrative_drafting" },
 
   // Narrative Drafting -> Readiness Gate
   { from: "narrative_drafting", to: "pack_validation_agent" },
 
-  // Readiness Gate -> Human Reviews & Approvals
-  { from: "pack_validation_agent", to: "human_discrepancy" },
-  { from: "pack_validation_agent", to: "human_screening" },
-  { from: "pack_validation_agent", to: "human_manual_checks" },
-  { from: "pack_validation_agent", to: "human_narrative" },
-  { from: "pack_validation_agent", to: "human_pricing" },
-  { from: "pack_validation_agent", to: "human_submission_auth" },
+  ...WORKFLOW_NODES.filter(n => n.stageId === "human_reviews").flatMap(n => [
+    { from: "pack_validation_agent", to: n.id },
+    { from: n.id, to: "pack_transmit_agent" },
+  ]),
 
-  // Human Reviews -> Submission Gate & Transmit
-  { from: "human_discrepancy", to: "pack_transmit_agent" },
-  { from: "human_screening", to: "pack_transmit_agent" },
-  { from: "human_manual_checks", to: "pack_transmit_agent" },
-  { from: "human_narrative", to: "pack_transmit_agent" },
-  { from: "human_pricing", to: "pack_transmit_agent" },
-  { from: "human_submission_auth", to: "pack_transmit_agent" },
-
-  // Submission -> Credit Decision
   { from: "pack_transmit_agent", to: "human_credit_decision" },
 
   // Credit Decision -> Post-Approval
   { from: "human_credit_decision", to: "post_handoffs" },
-  { from: "human_credit_decision", to: "post_conditions" },
-  { from: "human_credit_decision", to: "post_closure" },
+  { from: "post_handoffs", to: "post_conditions" },
+  { from: "post_conditions", to: "post_closure" },
 ];

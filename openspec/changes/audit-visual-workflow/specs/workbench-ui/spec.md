@@ -41,3 +41,14 @@ All visual workflow elements—including node cards, status highlights, orchestr
 #### Scenario: User toggles between light and dark themes
 - **WHEN** the workbench switches between light mode and dark mode while viewing the visual workflow
 - **THEN** all node borders, active glows, connector strokes, icons, and text labels adapt to the active theme and remain clearly legible
+
+### Requirement: Six live Human Gates groups
+Stage 9 SHALL group individual reviews under Documents & Verification, Risk & Compliance, Financial Review, Credit Pack Review, Pricing & Terms and Submission Approval. The inspector SHALL link each task to its tab and identify who may act. Existing permissions govern individual users.
+
+#### Scenario: A shared CRA is outstanding
+- **WHEN** the risk assessment is outstanding or expired
+- **THEN** it counts once, either eligible analyst can act, and Risk & Compliance stays pending until satisfied
+
+#### Scenario: Current evidence and approvals
+- **WHEN** checks are reused, excepted, completed or reopened
+- **THEN** the workflow and pending work update together, inapplicable checks are omitted and submission reflects current blockers

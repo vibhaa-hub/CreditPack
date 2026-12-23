@@ -87,11 +87,14 @@ def can(user: dict | None, action: str, case: dict | None = None) -> Decision:
         return Decision(False, "Credit cannot prepare or edit the pack (REQ-088)",
                         "a case owner or authorised role must act")
     case = case or {}
+    if action == "confirm_terms" and case.get("lending_request"):
+        return Decision(False, "A lending request needs pricing approval", "Ask Pricing Authority to review it")
     if action in ("authorise_submission", "confirm_terms"):
         owner = _person(case.get("owner"))
         if owner and _name(user) != owner:
-            return Decision(False, f"only the accountable owner {case.get('owner')} may authorise submission (BR-E01)",
-                            f"ask {case.get('owner')} to authorise, or reassign the case")
+            step = "confirm unchanged terms" if action == "confirm_terms" else "authorise submission"
+            return Decision(False, f"Only the case owner {case.get('owner')} may {step} (BR-E01)",
+                            f"Ask {case.get('owner')} to {step}, or reassign the case")
     if action == "authorise_pricing":
         preparer = _person((case.get("lending_request") or {}).get("preparer"))
         if preparer and _name(user) == preparer:

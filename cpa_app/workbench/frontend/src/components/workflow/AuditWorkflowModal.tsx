@@ -25,7 +25,7 @@ import ZoomOutIcon from "@mui/icons-material/ZoomOut";
 import type { AuditEvent, CaseDetail } from "../../api";
 import { TAB_LABELS } from "../tabs";
 import WorkflowCanvas from "./WorkflowCanvas";
-import { deriveWorkflowState, type NodeStatus } from "./workflowState";
+import { deriveWorkflowState, personName, type NodeStatus } from "./workflowState";
 
 type ViewMode = "live" | "baseline";
 
@@ -348,7 +348,7 @@ export default function AuditWorkflowModal({ open, onClose, d, events }: Props) 
                   {selected.node.title}
                 </Typography>
                 <Typography variant="caption" color="text.secondary">
-                  {selected.node.roleHint || (selected.node.kind === "orchestrator" ? "Orchestrator" : selected.node.kind === "human" ? "Human Gate" : "AI Agent")}
+                  {(mode === "live" && selected.responsible) || selected.node.roleHint || (selected.node.kind === "orchestrator" ? "Orchestrator" : selected.node.kind === "human" ? "Human Gate" : "AI Agent")}
                 </Typography>
               </Box>
               <IconButton size="small" onClick={() => setSelectedNodeId(null)} aria-label="Close inspector">
@@ -380,9 +380,11 @@ export default function AuditWorkflowModal({ open, onClose, d, events }: Props) 
               </Stack>
             )}
 
-            <Typography variant="body2" color="text.secondary">
-              {mode === "baseline" ? selected.node.subtitle : selected.summary}
-            </Typography>
+            {(mode === "baseline" || selected.tasks?.length !== 1) && (
+              <Typography variant="body2" color="text.secondary">
+                {mode === "baseline" ? selected.node.subtitle : selected.summary}
+              </Typography>
+            )}
 
             {selected.tools.length > 0 && (
               <>
@@ -434,6 +436,47 @@ export default function AuditWorkflowModal({ open, onClose, d, events }: Props) 
               </>
             )}
 
+            {mode === "live" && selected.tasks?.map((task, idx) => {
+              const pending = task.status === "pending";
+              const single = selected.tasks?.length === 1;
+              const allowed = task.action && d.permissions[task.action]?.allowed;
+              const blocker = task.blocked_by?.join(" or ");
+              const labels = { complete: "Complete", pending: "Pending", blocked: "Blocked", reused: "Reused", excepted: "Exception approved" };
+              return (
+                <Stack key={idx} spacing={0.6} sx={{ borderTop: 1, borderColor: "divider", py: 1 }}>
+                  <Typography variant="body2" fontWeight={600} sx={{ overflowWrap: "anywhere" }}>{task.item}</Typography>
+                  {!single && <Typography variant="caption" color={pending ? "warning.main" : task.status === "blocked" ? "error.main" : "success.main"}>
+                    {labels[task.status]}
+                  </Typography>}
+                  {task.by && <Typography variant="caption">Completed by {personName(task.by)}</Typography>}
+                  {blocker ? !single && <Typography variant="body2">Waiting on {blocker}</Typography> :
+                    (pending || task.status === "blocked") && (!single || task.roles.length > 1) && (
+                    <Typography variant="body2" color="text.secondary">{task.roles.join(" or ")}</Typography>
+                  )}
+                  {task.action === "authorise_pricing" && pending && (
+                    <Typography variant="body2">The person who prepared this request cannot approve it.</Typography>
+                  )}
+                  {task.group === "pricing" && (blocker || task.action === "run_preparation") && (
+                    <Typography variant="body2">Only Pricing Authority can approve new or changed pricing.</Typography>
+                  )}
+                  {task.action === "confirm_terms" && pending && (
+                    <Typography variant="body2">The Case Owner can confirm unchanged terms. Any change requires Pricing Authority approval.</Typography>
+                  )}
+                  <Stack direction="row" flexWrap="wrap">
+                    <Button size="small" onClick={() => {
+                      onClose();
+                      nav(`/cases/${d.sid}/${task.tab}`);
+                    }}>{pending && allowed ? "Open" : "View"} {TAB_LABELS[task.tab] ?? task.tab}</Button>
+                    {task.alternative && pending && d.permissions.authorise_exception?.allowed && (
+                      <Button size="small" onClick={() => {
+                        onClose();
+                        nav(`/cases/${d.sid}/gate`);
+                      }}>Review exception option</Button>
+                    )}
+                  </Stack>
+                </Stack>
+              );
+            })}
             {selected.node.tab && (
               <Box sx={{ mt: "auto", pt: 1.5 }}>
                 <Button

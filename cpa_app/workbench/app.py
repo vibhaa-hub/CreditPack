@@ -31,6 +31,8 @@ from cpa_agents.store.schema import documents
 
 from . import users as U
 from .gates import Gates, prereq_hash, prerequisites
+from .dashboard import dashboard
+from .human_tasks import human_tasks, queue_tasks
 from .permissions import ACTIONS, ROLES, can
 from .runner import APP, USER, Runs
 
@@ -105,40 +107,22 @@ def financial_review(st: dict, item: dict) -> dict:
             "action": "Explain the difference or correct the figures."}
 
 
-def waiting_on(st: dict, recon: list[dict] | None = None) -> list[dict]:
-    """What is waiting on which human role (the exception queue)."""
-    w = []
-    for h in st.get("hits_open") or []:
-        w.append(("financial_crime_analyst", f"Disposition {h.get('result')} for {h.get('party_name') or h.get('party')} / {h.get('check')}", "checks"))
-    activities = (st.get("applicability") or {}).get("activities", {})
-    if activities.get("request", {}).get("decision") == "CONFIRM":
-        w.append(("account_manager", "Confirm unchanged approved terms", "request"))
-    if st.get("gate_status") and not st.get("cra_recorded_by") and activities.get("cra", {}).get("decision") != "REUSE":
-        w.append(("onboarding_analyst", "Record the CRA outcome", "checks"))
-    for d in st.get("registry_discrepancies") or []:
-        if not d.get("resolved_by"):
-            w.append(("onboarding_analyst", f"Resolve registry discrepancy: {d.get('field')}", "evidence"))
-    if recon is None and any(st.get(k) for k in ("financial_statement_versions", "financial_statements", "tieouts", "facilities")):
-        recon = reconcile.run(st, load_policy())
-    for it in recon or []:
-        if it["severity"] == "BLOCK" and not it["explained"]:
-            review = it.get("review") or financial_review(st, it)
-            w.append(("account_manager", review["title"], "analysis"))
-    for k, s in (st.get("sections") or {}).items():
-        if not s.get("reviewed"):
-            w.append(("account_manager", f"Review section {k.replace('_', ' ')}", "narrative"))
-    if st.get("lending_request") and not st.get("pricing_authorised_by"):
-        w.append(("pricing_authority", "Authorise pricing and terms", "request"))
-    if st.get("gate_status") == "PASS" and not st.get("submission_authorised_by"):
-        w.append(("account_manager", "Authorise submission to Credit", "submission"))
-    if st.get("submission_authorised_by") and not st.get("submitted"):
-        w.append(("account_manager", "Run the submission step", "submission"))
-    if st.get("submitted") and not st.get("credit_outcome"):
-        w.append(("credit_underwriter", "Assess the pack and record the outcome", "credit"))
-    for h in st.get("handoffs") or []:
-        if h["status"] not in ("complete", "closed"):
-            w.append(("operations", f"Handoff: {h['task']}", "handoffs"))
-    return [{"role": r, "item": i, "tab": t} for r, i, t in w]
+def case_reviews(st):
+    policy = load_policy()
+    gate = evaluate(st, policy) if st.get("checklist") else None
+    if gate:
+        st["applicability"] = gate["applicability"]
+        if st.get("dt1_version") and not st.get("submitted") and st.get("authorised_decisions") != dt1.fingerprint(gate["applicability"]):
+            st["submission_authorised_by"] = None
+    recon = reconcile.run(st, policy)
+    for it in recon:
+        if it["severity"] == "BLOCK":
+            it["review"] = financial_review(st, it)
+    return gate, recon, human_tasks(st, gate, recon)
+
+
+def waiting_on(st: dict, user=None) -> list[dict]:
+    return queue_tasks(st, case_reviews(st)[2], user)
 
 
 def create_app(workflows: dict | None = None, sessions=None, secret: str | None = None, ldus=None) -> FastAPI:
@@ -205,24 +189,21 @@ def create_app(workflows: dict | None = None, sessions=None, secret: str | None 
                 "can": {a: bool(can(u, a)) for a in ("create_case",)}}
 
     # ---------- cases ----------
-    async def all_cases() -> list[dict]:
+    async def all_cases(user=None) -> list[dict]:
         resp = await sessions.list_sessions(app_name=APP, user_id=USER)
-        out = [summary(s.id, await gates.state(s.id)) for s in resp.sessions]
+        out = [summary(s.id, await gates.state(s.id), user) for s in resp.sessions]
         return sorted(out, key=lambda c: c["created"] or "", reverse=True)
 
-    def summary(sid: str, st: dict) -> dict:
+    def summary(sid: str, st: dict, user=None) -> dict:
         status = runs.status(sid)
-        if st.get("dt1_version") and st.get("gate_status") and not st.get("submitted"):
-            decision = dt1.resolve(st, load_policy(), date.today().isoformat())
-            st = {**st, "applicability": decision}
-            if st.get("authorised_decisions") != dt1.fingerprint(decision):
-                st["submission_authorised_by"] = None
-        stage = (dt1.lifecycle(st) if st.get("credit_outcome") else "with Credit" if st.get("submitted")
-                 else "awaiting people" if st.get("gate_status") else "preparing" if status["state"] == "running"
-                 else "new")
+        gate, _, tasks = case_reviews(st)
+        queries = (get_store().credit_queries(st["case_id"], status="open")
+                   if st.get("case_id") and st.get("submitted") and not st.get("credit_outcome") else [])
+        view = dashboard(st, status, gate, tasks, queries)
         return {"sid": sid, "case_id": st.get("case_id"), "dealer": st.get("dealer_name") or "",
-                "owner": st.get("owner") or st.get("wb_owner") or "", "stage": stage,
-                "gate": st.get("gate_status"), "run": status["state"], "waiting": waiting_on(st),
+                "owner": st.get("owner") or st.get("wb_owner") or "", **view,
+                "gate": (gate or {}).get("result") or st.get("gate_status"), "run": status["state"],
+                "waiting": queue_tasks(st, tasks, user),
                 "created": st.get("wb_created"), "types": st.get("case_types") or []}
 
     @app.get("/api/cases")
@@ -237,15 +218,10 @@ def create_app(workflows: dict | None = None, sessions=None, secret: str | None 
         if not u:
             return err(401, "not signed in", "sign in")
         mine = []
-        for c in await all_cases():
+        for c in await all_cases(u):
             for w in c["waiting"]:
-                if (
-                    w["role"] in u["roles"]
-                    or (w["role"] == "account_manager" and "wholesale_manager" in u["roles"])
-                    or (w["item"] == "Record the CRA outcome" and "financial_crime_analyst" in u["roles"])
-                ):
-                    mine.append({"sid": c["sid"], "case_id": c["case_id"], "dealer": c["dealer"], "stage": c["stage"],
-                                 "created": c["created"], **w})
+                mine.append({"sid": c["sid"], "case_id": c["case_id"], "dealer": c["dealer"], "stage": c["stage"],
+                             "created": c["created"], **w})
         return {"items": mine}
 
     def save_upload(sid, filename, ctype, data: bytes, who: str) -> dict:
@@ -467,11 +443,7 @@ def create_app(workflows: dict | None = None, sessions=None, secret: str | None 
         st = await gates.state(sid)
         store = get_store()
         case_id = st.get("case_id")
-        gate = evaluate(st, load_policy()) if st.get("checklist") else None
-        if gate:
-            st["applicability"] = gate["applicability"]
-            if st.get("dt1_version") and not st.get("submitted") and st.get("authorised_decisions") != dt1.fingerprint(gate["applicability"]):
-                st["submission_authorised_by"] = None
+        gate, recon, tasks = case_reviews(st)
         pre = {"terms": prereq_hash(prerequisites("confirm_terms", st))}
         for i, _ in enumerate(st.get("hits_open") or []):
             pre[f"hit:{i}"] = prereq_hash(prerequisites("disposition_hit", st, idx=i))
@@ -481,10 +453,7 @@ def create_app(workflows: dict | None = None, sessions=None, secret: str | None 
             pre[f"dup:{i}"] = prereq_hash(prerequisites("resolve_duplicate_party", st, idx=i))
         for name in st.get("sections") or {}:
             pre[f"sec:{name}"] = prereq_hash(prerequisites("review_section", st, section=name))
-        recon = reconcile.run(st, load_policy())
         for it in recon:
-            if it["severity"] == "BLOCK":
-                it["review"] = financial_review(st, it)
             pre[f"rec:{it['key']}"] = prereq_hash(prerequisites("explain_difference", st, key=it["key"]))
         pre["pricing"] = prereq_hash(prerequisites("authorise_pricing", st))
         pre["submission"] = prereq_hash(prerequisites("authorise_submission", st))
@@ -505,7 +474,8 @@ def create_app(workflows: dict | None = None, sessions=None, secret: str | None 
                 "gate": gate and {k: gate[k] for k in ("result", "deciding_rule", "gaps", "advisories", "completeness",
                                                         "mandatory_items", "check_register", "policy_version",
                                                         "submission_may_be_authorised")},
-                "status": runs.status(sid), "waiting": waiting_on(st, recon), "prereq": pre, "permissions": perms,
+                "status": runs.status(sid), "lifecycle": dt1.lifecycle(st) if st.get("credit_outcome") else None,
+                "human_tasks": tasks, "waiting": queue_tasks(st, tasks), "prereq": pre, "permissions": perms,
                 "diffs": diffs, "reconciliation": recon,
                 "packs": [{k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in p.items() if k != "content"}
                           for p in (store.pack_versions(case_id) if case_id else [])],

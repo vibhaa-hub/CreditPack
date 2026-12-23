@@ -1,13 +1,19 @@
 // Typed client for the workbench API. The server enforces every rule; the UI only reflects it.
 export type User = { username: string; display_name: string; roles: string[] };
 export type Me = { user: User; roles: Record<string, string>; can: Record<string, boolean> };
-export type Waiting = { role: string; item: string; tab: string };
+export type HumanTask = {
+  group: "documents" | "risk" | "financial" | "pack" | "pricing" | "submission";
+  action: string | null; blocked_by?: string[]; by?: string | null; tab: string; roles: string[]; item: string; alternative: boolean;
+  status: "complete" | "pending" | "blocked" | "excepted" | "reused";
+};
+export type Waiting = { roles?: string[]; role: string; item: string; tab: string };
 export type CaseSummary = {
   sid: string; case_id: string | null; dealer: string; owner: string; stage: string;
+  readiness: string; progress: string; waiting_on: string[];
   gate: string | null; run: string; waiting: Waiting[]; created: string | null; types: string[];
 };
 export type QueueItem = Waiting & { sid: string; case_id: string | null; dealer: string; stage: string; created: string | null };
-export type Gap = { rule: string; result: string; reason: string; action: string; item?: string };
+export type Gap = { requirement?: string; rule: string; result: string; reason: string; action: string; item?: string };
 export type EvidenceItem = {
   source: string; title: string; url?: string | null; citation?: string | null; date?: string | null;
 };
@@ -42,7 +48,7 @@ export type Query = { id: number; text: string; raised_by: string; owner: string
 export type CaseState = Record<string, any>;
 export type CaseDetail = {
   sid: string; state: CaseState; parties: Party[]; request_text: string | null; owner: string | null; gate: Gate | null;
-  status: RunStatus; waiting: Waiting[]; prereq: Record<string, string>; permissions: Record<string, Perm>;
+  status: RunStatus; lifecycle?: string | null; human_tasks: HumanTask[]; waiting: Waiting[]; prereq: Record<string, string>; permissions: Record<string, Perm>;
   diffs: Record<string, string>; packs: Pack[]; queries: Query[]; reconciliation?: ReconItem[];
 };
 export type ReconValue = { label: string; value: number | string; source: string | null };

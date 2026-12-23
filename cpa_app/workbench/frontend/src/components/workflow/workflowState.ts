@@ -1,5 +1,5 @@
-import type { AuditEvent, CaseDetail, RegisterLine } from "../../api";
-import { GATE, nice, toolName } from "../../words";
+import type { AuditEvent, CaseDetail, HumanTask, RegisterLine } from "../../api";
+import { actionName, agentName, GATE, nice, toolName } from "../../words";
 import { WORKFLOW_NODES, type WorkflowNodeDef } from "./workflowConfig";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -22,6 +22,8 @@ export type DerivedNodeState = {
   visibleInLive: boolean;
   statusLabel: string;
   summary: string;
+  tasks?: HumanTask[];
+  responsible?: string;
   detailLines: string[];
   tools: ToolChipState[];
   lastAt?: string;
@@ -47,6 +49,27 @@ const ISSUE_RESULTS = new Set([
   "unavailable",
   "blocked_unresolved_name",
 ]);
+
+export const personName = (name?: string | null) => name?.split("(")[0].trim() ?? "";
+
+// A group can have several eligible roles. Only the inspector assigns roles to individual tasks.
+function groupRoles(tasks: HumanTask[], owner: string | null) {
+  const roles = new Set(tasks.flatMap(t => t.blocked_by?.length ? t.blocked_by : t.roles ?? []));
+  if (roles.has("Account Manager") && roles.has("Wholesale Manager")) {
+    roles.delete("Account Manager");
+    roles.delete("Wholesale Manager");
+    roles.add("Case Owner");
+  }
+  const people = new Set(tasks.map(t => personName(t.by)).filter(Boolean));
+  if (tasks.length && tasks.every(t => t.status === "blocked" && t.blocked_by?.length)) {
+    return `Waiting on ${[...roles].join(" / ")}`;
+  }
+  const actor = people.size === 1 ? [...people][0] : "";
+  const name = actor || (roles.has("Case Owner") && tasks.some(t => t.status === "pending") ? personName(owner) : "");
+  const label = [...roles].join(" / ");
+  if (!label) return "No action required";
+  return roles.size === 1 && name && name !== label ? `${label} - ${name}` : label;
+}
 
 function countOf<T>(arr: T[] | null | undefined, pred: (x: T) => boolean): [number, number] {
   const list = arr ?? [];
@@ -142,6 +165,14 @@ export function deriveWorkflowState(d: CaseDetail, events: AuditEvent[]): Derive
   const completedActors = new Set<string>(doneAgents);
 
   for (const e of events) {
+    if (e.action === "run_started") {
+      openToolByActor.clear();
+      if (e.detail?.workflow === "preparation") {
+        completedActors.clear();
+        eventsByActor.clear();
+        systemEventsByAction.clear();
+      }
+    }
     if (e.actor_type === "agent") {
       const list = eventsByActor.get(e.actor) ?? [];
       list.push(e);
@@ -155,11 +186,14 @@ export function deriveWorkflowState(d: CaseDetail, events: AuditEvent[]): Derive
         completedActors.add(e.actor);
       }
     } else if (e.actor_type === "system") {
+      if (e.action === "screening_reused") completedActors.add(e.actor);
       const list = systemEventsByAction.get(e.action) ?? [];
       list.push(e);
       systemEventsByAction.set(e.action, list);
     }
   }
+
+  for (const actor of doneAgents) completedActors.add(actor);
 
   // Determine active agent when a workflow is running
   let activeAgentId: string | null = null;
@@ -216,7 +250,7 @@ export function deriveWorkflowState(d: CaseDetail, events: AuditEvent[]): Derive
 
   const register: RegisterLine[] = g?.check_register ?? [];
   const discrepancies: Rec[] = st.registry_discrepancies ?? [];
-  const sections: Rec[] = Object.values(st.sections ?? {});
+
   const handoffs: Rec[] = st.handoffs ?? [];
   const conditions: Rec[] = st.conditions_status ?? [];
   const approved = ["approved", "approved with conditions"].includes(st.credit_outcome);
@@ -253,143 +287,29 @@ export function deriveWorkflowState(d: CaseDetail, events: AuditEvent[]): Derive
     }
 
     // --- Human Review & Approval Nodes ---
-    if (node.id === "human_discrepancy") {
-      const [resolved, total] = countOf(discrepancies, (x) => Boolean(x.resolved_by || x.resolution));
-      const visible = total > 0;
-      const status: NodeStatus = !visible ? "not_started" : resolved === total ? "completed" : "waiting";
+    if (node.stageId === "human_reviews") {
+      const tasks = (d.human_tasks ?? []).filter(t => node.id === `human_${t.group}`);
+      const order = { pending: 0, blocked: 1, complete: 2, reused: 3, excepted: 4 };
+      tasks.sort((a, b) => order[a.status] - order[b.status] ||
+        Number(b.action === "record_cra") - Number(a.action === "record_cra"));
+      const open = tasks.filter(t => t.status === "pending" || t.status === "blocked");
+      const blocked = open.some(t => t.status === "blocked");
+      const status: NodeStatus = !tasks.length ? "not_started" : !open.length ? "completed"
+        : blocked ? "blocked" : "waiting";
+      const count = `${tasks.length - open.length} of ${tasks.length} complete`;
+      const cra = open.some(t => t.action === "record_cra");
+      const pricing = node.id === "human_pricing" ? tasks[0] : undefined;
+      const pricingSummary = pricing?.status === "blocked" ? "Screening must finish before pricing review"
+        : pricing?.action === "confirm_terms" ? (open.length ? "Confirm unchanged terms" : "Unchanged terms confirmed")
+        : pricing?.action === "authorise_pricing" ? (open.length ? "Pricing approval required" : "Pricing authorised")
+        : pricing ? "Lending request needed first" : "";
       nodesById.set(node.id, {
-        node,
-        status,
-        visibleInLive: visible,
-        statusLabel: status === "completed" ? "Resolved" : `${total - resolved} open`,
-        summary: total ? `${resolved} of ${total} resolved` : "No registry discrepancies",
-        detailLines: discrepancies.slice(0, 6).map((x) =>
-          `${x.field || "Mismatch"}: ${x.supplied ?? "missing"} vs ${x.registry ?? "missing"} (${x.resolved_by ? "resolved" : "open"})`),
-        tools: [],
-        eventCount: resolved,
-      });
-      continue;
-    }
-
-    if (node.id === "human_screening") {
-      const openHits: Rec[] = st.hits_open ?? [];
-      const disposedHits: Rec[] = st.hit_dispositions ?? [];
-      const totalHits = openHits.length + disposedHits.length;
-      const trueMatch = Boolean(st.case_halted) || openHits.some((h) => ["true_match", "confirmed_match"].includes(String(h.result || "").toLowerCase()));
-      const visible = totalHits > 0;
-      const status: NodeStatus = !visible
-        ? "not_started"
-        : trueMatch
-          ? "blocked"
-          : openHits.length > 0
-            ? "waiting"
-            : "completed";
-      nodesById.set(node.id, {
-        node,
-        status,
-        visibleInLive: visible,
-        statusLabel: status === "blocked" ? "Confirmed match" : status === "waiting" ? `${openHits.length} to review` : "Dispositioned",
-        summary: visible
-          ? `${disposedHits.length} of ${totalHits} hit${totalHits === 1 ? "" : "s"} dispositioned`
-          : "No screening hits",
-        detailLines: [
-          ...openHits.slice(0, 4).map((h) => `${h.party_name || h.party_id} · ${nice(h.check)} — awaiting review`),
-          ...disposedHits.slice(0, 4).map((h) => `${h.party_name || h.party_id} · ${nice(h.check)} — ${nice(h.disposition || "dispositioned")}`),
-        ],
-        tools: [],
-        eventCount: totalHits,
-      });
-      continue;
-    }
-
-    if (node.id === "human_manual_checks") {
-      const manualLines = register.filter((r) => r.manual || ["kyc", "aml", "idv"].includes((r.check || "").toLowerCase()));
-      const [doneM, totalM] = countOf(manualLines, (r) => r.status === "complete");
-      const visible = totalM > 0;
-      const status: NodeStatus = !visible ? "not_started" : doneM === totalM ? "completed" : "waiting";
-      nodesById.set(node.id, {
-        node,
-        status,
-        visibleInLive: visible,
-        statusLabel: status === "completed" ? "Complete" : `${totalM - doneM} open`,
-        summary: totalM ? `${doneM} of ${totalM} checks complete` : "No manual checks required",
-        detailLines: manualLines.slice(0, 6).map((r) => `${r.party} · ${nice(r.check)} — ${nice(r.status)}`),
-        tools: [],
-        eventCount: doneM,
-      });
-      continue;
-    }
-
-    if (node.id === "human_narrative") {
-      const [rev, tot] = countOf(sections, (s) => Boolean(s.reviewed));
-      const visible = tot > 0;
-      const status: NodeStatus = !visible ? "not_started" : rev === tot ? "completed" : "waiting";
-      nodesById.set(node.id, {
-        node,
-        status,
-        visibleInLive: visible,
-        statusLabel: status === "completed" ? "Accepted" : `${tot - rev} to review`,
-        summary: tot ? `${rev} of ${tot} sections accepted` : "No sections drafted yet",
-        detailLines: Object.entries((st.sections ?? {}) as Record<string, Rec>).map(([k, s]) =>
-          `${nice(k)} — ${s?.reviewed ? "accepted" : "draft awaiting review"}`),
-        tools: [],
-        eventCount: rev,
-      });
-      continue;
-    }
-
-    if (node.id === "human_pricing") {
-      const reqDecision = st.applicability?.activities?.request?.decision;
-      const confirmed = reqDecision === "CONFIRMED" || Boolean(st.terms_confirmation?.by);
-      const confirmNeeded = reqDecision === "CONFIRM";
-      const hasReq = Boolean(st.lending_request);
-      const auth = Boolean(st.pricing_authorised_by) || confirmed;
-      const status: NodeStatus = auth ? "completed" : (hasReq || confirmNeeded) ? "waiting" : "not_started";
-      nodesById.set(node.id, {
-        node,
-        status,
-        visibleInLive: true,
-        statusLabel: confirmed ? "Terms confirmed" : auth ? "Authorised" : confirmNeeded ? "Confirm terms" : hasReq ? "Awaiting approval" : "Pending",
-        summary: confirmed
-          ? `Confirmed by ${st.terms_confirmation?.by || d.owner || "case owner"}`
-          : auth
-            ? `Authorised by ${st.pricing_authorised_by}`
-            : confirmNeeded
-              ? "Owner to confirm unchanged terms"
-              : hasReq
-                ? "Waiting on Pricing Authority"
-                : "After lending request",
-        detailLines: [
-          st.lending_request?.facility_type ? `Facility: ${nice(st.lending_request.facility_type)}` : "",
-          confirmed ? `Unchanged terms confirmed (${st.terms_confirmation?.source || ""})` : "",
-          st.pricing_authorised_by ? `Authorised by: ${st.pricing_authorised_by}` : "",
-        ].filter(Boolean),
-        tools: [],
-        eventCount: auth ? 1 : 0,
-      });
-      continue;
-    }
-
-    if (node.id === "human_submission_auth") {
-      const auth = Boolean(st.submission_authorised_by || st.submitted);
-      const ready = Boolean(g?.submission_may_be_authorised);
-      const blocked = Boolean(g && g.result === "BLOCK" && !auth);
-      const status: NodeStatus = auth ? "completed" : ready ? "waiting" : blocked ? "blocked" : "not_started";
-      nodesById.set(node.id, {
-        node,
-        status,
-        visibleInLive: true,
-        statusLabel: auth ? "Authorised" : ready ? "Ready" : blocked ? "Gate blocked" : "Pending",
-        summary: auth
-          ? `Authorised by ${st.submission_authorised_by || st.submitted?.by || "case owner"}`
-          : ready
-            ? "Ready for Case Owner authorisation"
-            : blocked
-              ? `${g?.gaps.length ?? 0} blocking item${g?.gaps.length === 1 ? "" : "s"} remaining`
-              : "After readiness gate",
-        detailLines: g?.gaps?.slice(0, 5).map((x) => x.reason) ?? [],
-        tools: [],
-        eventCount: auth ? 1 : 0,
+        node, tasks, status, visibleInLive: tasks.length > 0,
+        responsible: groupRoles(open.length ? open : tasks, d.owner),
+        statusLabel: !tasks.length ? "Not applicable" : !open.length ? (tasks.every(t => t.status === "reused") ? "Reused" : "Complete")
+          : blocked ? "Blocked" : `${open.length} pending`,
+        summary: pricingSummary || (cra ? `CRA pending - ${count}` : blocked ? `Waiting on other steps - ${count}` : count),
+        detailLines: [], tools: [], eventCount: 0,
       });
       continue;
     }
@@ -407,6 +327,9 @@ export function deriveWorkflowState(d: CaseDetail, events: AuditEvent[]): Derive
         node,
         status,
         visibleInLive: true,
+        responsible: openQueries.length && !st.credit_outcome
+          ? `Case Owner - ${personName(openQueries[0].owner || d.owner) || "Query response"}`
+          : personName(st.outcome_recorded_by) ? `Credit Underwriter - ${personName(st.outcome_recorded_by)}` : "Credit Underwriter",
         statusLabel: declined
           ? "Declined"
           : approved
@@ -423,21 +346,21 @@ export function deriveWorkflowState(d: CaseDetail, events: AuditEvent[]): Derive
             : "After pack sent to Credit",
         detailLines: [
           st.credit_outcome ? `Decision: ${nice(st.credit_outcome)}` : "",
-          ...openQueries.slice(0, 4).map((q) => `Open query #${q.id}: ${q.text}`),
+          ...(d.queries ?? []).map(q => `Query #${q.id} (${nice(q.status)}): ${q.text}`),
         ].filter(Boolean),
         tools: [],
-        eventCount: st.credit_outcome ? 1 : openQueries.length,
+        eventCount: (st.credit_outcome ? 1 : 0) + (d.queries?.length ?? 0),
       });
       continue;
     }
 
     // --- Post-Approval Nodes ---
     if (node.id === "post_handoffs") {
-      const visible = !declined;
-      const agentEvs = eventsByActor.get("post_approval_agent") ?? [];
+      const visible = approved;
+      const agentEvs = (eventsByActor.get("post_approval_agent") ?? []).filter(e => e.tool === "initiate_handoffs");
       const { chips } = deriveAgentTools(node, agentEvs, isRunning, openToolByActor);
-      const [doneH, totalH] = countOf(handoffs, (h) => ["complete", "closed"].includes(h.status));
-      const isAct = isRunning && activeAgentId === "post_approval_agent";
+      const [doneH, totalH] = countOf(handoffs, h => h.status === "complete" || (h.status === "closed" && !!h.reason?.trim()));
+      const isAct = isRunning && activeAgentId === "post_approval_agent" && (!activeToolName || activeToolName === "initiate_handoffs");
       const status: NodeStatus = !visible
         ? "not_started"
         : isAct
@@ -451,9 +374,10 @@ export function deriveWorkflowState(d: CaseDetail, events: AuditEvent[]): Derive
         node,
         status,
         visibleInLive: visible,
+        responsible: totalH ? "Operations" : "Case Owner / Operations",
         statusLabel: status === "running" ? "Running" : status === "completed" ? "Complete" : status === "waiting" ? (totalH ? `${doneH}/${totalH} done` : "Ready") : "Pending",
         summary: totalH ? `${doneH} of ${totalH} handoffs complete` : approved ? "Ready to start handoffs" : "After credit approval",
-        detailLines: handoffs.slice(0, 6).map((h) => `${nice(h.team || h.name || "Handoff")} — ${nice(h.status)}`),
+        detailLines: handoffs.map((h) => `${nice(h.task || h.team || h.name || "Handoff")} (${personName(h.owner) || "Operations"}) — ${nice(h.status)}`),
         tools: chips,
         lastAt: agentEvs.at(-1)?.at,
         eventCount: agentEvs.length || doneH,
@@ -462,8 +386,10 @@ export function deriveWorkflowState(d: CaseDetail, events: AuditEvent[]): Derive
     }
 
     if (node.id === "post_conditions") {
-      const visible = !declined && (st.credit_outcome === "approved with conditions" || conditions.length > 0);
-      const [doneC, totalC] = countOf(conditions, (c) => c.status === "satisfied");
+      const visible = approved && (st.credit_outcome === "approved with conditions" || conditions.length > 0);
+      const conditionRows = (st.conditions ?? conditions.map(c => c.condition)).map((name: string, i: number) =>
+        conditions[i]?.condition === name ? conditions[i] : { condition: name, status: "open" });
+      const [doneC, totalC] = countOf<Rec>(conditionRows, c => c.status === "satisfied" && !!c.evidence?.trim());
       const status: NodeStatus = !visible
         ? "not_started"
         : totalC > 0 && doneC === totalC
@@ -473,9 +399,9 @@ export function deriveWorkflowState(d: CaseDetail, events: AuditEvent[]): Derive
         node,
         status,
         visibleInLive: visible,
-        statusLabel: status === "completed" ? "Satisfied" : `${totalC - doneC} open`,
+        statusLabel: status === "completed" ? "Satisfied" : totalC ? `${totalC - doneC} open` : "Review conditions",
         summary: totalC ? `${doneC} of ${totalC} conditions satisfied` : "Conditions of approval",
-        detailLines: conditions.slice(0, 6).map((c) => `${c.text || c.condition || "Condition"} — ${nice(c.status)}`),
+        detailLines: conditionRows.map((c: Rec) => `${c.text || c.condition || "Condition"} — ${c.status === "satisfied" && !c.evidence?.trim() ? "Evidence missing" : nice(c.status)}`),
         tools: [],
         eventCount: doneC,
       });
@@ -483,25 +409,25 @@ export function deriveWorkflowState(d: CaseDetail, events: AuditEvent[]): Derive
     }
 
     if (node.id === "post_closure") {
-      const visible = !declined;
-      const agentEvs = eventsByActor.get("post_approval_agent") ?? [];
+      const visible = approved;
+      const agentEvs = (eventsByActor.get("post_approval_agent") ?? []).filter(e => e.tool && e.tool !== "initiate_handoffs");
       const { chips } = deriveAgentTools(node, agentEvs, isRunning, openToolByActor);
-      const allHandoffsDone = handoffs.length > 0 && handoffs.every((h) => ["complete", "closed"].includes(h.status));
-      const allCondsDone = conditions.length === 0 || conditions.every((c) => c.status === "satisfied");
-      const closed = Boolean(st.closed || (approved && allHandoffsDone && allCondsDone));
-      const status: NodeStatus = !visible ? "not_started" : closed ? "completed" : approved ? "waiting" : "not_started";
+      const closed = d.lifecycle === "completed";
+      const nextReview = st.next_review?.due ?? st.next_review_date;
+      const checking = isRunning && activeAgentId === "post_approval_agent" && ["check_case_closure", "next_review_date"].includes(activeToolName ?? "");
+      const status: NodeStatus = !visible ? "not_started" : checking ? "running" : closed ? "completed" : "waiting";
       nodesById.set(node.id, {
         node,
         status,
         visibleInLive: visible,
         statusLabel: closed ? "Closed" : approved ? "Pending" : "Pending",
         summary: closed
-          ? (st.next_review_date ? `Closed · next review ${st.next_review_date}` : "Lifecycle complete")
+          ? (nextReview ? `Closed · next review ${nextReview}` : "Lifecycle complete")
           : approved
-            ? "Awaiting handoffs & conditions"
+            ? d.lifecycle === "terms mismatch" ? "Approved terms do not match" : "Awaiting handoffs & conditions"
             : "After post-approval",
         detailLines: [
-          st.next_review_date ? `Next review date: ${st.next_review_date}` : "",
+          nextReview ? `Next review date: ${nextReview}` : "",
           closed ? "Case closed" : "",
         ].filter(Boolean),
         tools: chips,
@@ -514,9 +440,10 @@ export function deriveWorkflowState(d: CaseDetail, events: AuditEvent[]): Derive
     // --- Orchestrator + Specialist Agent Nodes ---
     const agents = node.agents ?? [];
     const agentEvs = agents.flatMap((a) => eventsByActor.get(a) ?? []);
-    const allNodeEvs = [...agentEvs, ...sysEvs];
+    const allNodeEvs = [...agentEvs, ...sysEvs].sort((a, b) => a.seq - b.seq);
     const { chips, hasIssue, activeTool } = deriveAgentTools(node, agentEvs, isRunning, openToolByActor);
-    const isAct = isRunning && agents.some((a) => a === activeAgentId);
+    const isAct = isRunning && agents.some(a => a === activeAgentId || openToolByActor.has(a));
+    const failed = ["failed", "interrupted"].includes(d.status.state) && agents.includes(d.status.failed_step ?? "");
     const anyDone = agents.some((a) => completedActors.has(a));
     const allDone = agents.length > 0 && agents.every((a) => completedActors.has(a));
     const hasBlockedSys = sysEvs.some((e) => e.action === "submission_blocked");
@@ -530,16 +457,19 @@ export function deriveWorkflowState(d: CaseDetail, events: AuditEvent[]): Derive
       || (node.id === "due_diligence_screening" && openHitsCount === 0 && allChecksDone);
 
     let status: NodeStatus = "not_started";
-    if (isAct) {
+    if (failed) {
+      status = "blocked";
+    } else if (isAct) {
       status = "running";
     } else if (node.id === "pack_transmit_agent") {
-      status = st.submitted ? "completed" : hasBlockedSys ? "blocked" : "not_started";
+      status = st.submitted ? "completed" : st.submission_authorised_by && g?.submission_may_be_authorised
+        ? "waiting" : hasBlockedSys ? "blocked" : "not_started";
     } else if (node.id === "pack_validation_agent" && g) {
       status = (st.submitted || g.submission_may_be_authorised) ? "completed" : g.result === "BLOCK" ? "blocked" : "waiting";
-    } else if (allDone || (anyDone && !isRunning)) {
+    } else if (allDone) {
       status = hasIssue && !issueResolved ? "waiting" : "completed";
-    } else if (allNodeEvs.length > 0) {
-      status = hasIssue && !issueResolved ? "blocked" : isRunning ? "running" : "completed";
+    } else if (anyDone || allNodeEvs.length > 0) {
+      status = hasIssue && !issueResolved ? "blocked" : isRunning ? "running" : "waiting";
     }
 
     let statusLabel = "Pending";
@@ -570,8 +500,12 @@ export function deriveWorkflowState(d: CaseDetail, events: AuditEvent[]): Derive
       summary = `Orchestrator coordinated (${sysEvs.length} event${sysEvs.length === 1 ? "" : "s"})`;
     }
 
+    const waitingToSend = node.id === "pack_transmit_agent" && status === "waiting";
+    if (waitingToSend) summary = "Authorised and ready to send";
+    if (failed) summary = "Run stopped at this step";
     const detailLines = [
-      ...sysEvs.map((e) => `Orchestrator: ${nice(e.action)}`),
+      ...sysEvs.map(e => e.action === "screening_reused" ? `${agentName(e.actor)}: screening reused` : actionName(e.action)),
+      ...agents.filter(a => completedActors.has(a)).map(a => `${agentName(a)} complete`),
       ...chips
         .filter((c) => c.count > 0 || c.status === "running")
         .map((c) => `${c.label}: ${c.count} call${c.count === 1 ? "" : "s"} (${nice(c.status)})`),
@@ -583,6 +517,7 @@ export function deriveWorkflowState(d: CaseDetail, events: AuditEvent[]): Derive
       visibleInLive: true,
       statusLabel,
       summary,
+      responsible: waitingToSend ? "Case Owner" : undefined,
       detailLines,
       tools: chips,
       lastAt: allNodeEvs.at(-1)?.at,
