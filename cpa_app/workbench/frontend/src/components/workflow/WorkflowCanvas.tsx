@@ -262,9 +262,9 @@ const WorkflowNodeCard = memo(function WorkflowNodeCard({
             style={{
               display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden",
               fontSize: 12.5,
-              fontWeight: def.kind === "human" ? 600 : 400,
+              fontWeight: 400,
               lineHeight: 1.3,
-              color: def.kind === "human" ? theme.palette.primary.main : theme.palette.text.secondary,
+              color: theme.palette.text.secondary,
               marginTop: 2,
               overflowWrap: "break-word",
             }}

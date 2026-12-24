@@ -11,7 +11,7 @@ import CasePage from "./pages/CasePage";
 export default function App() {
   const me = useMe();
   const loc = useLocation();
-  if (me.isLoading) return <Box sx={{ display: "grid", placeItems: "center", height: "100vh" }}><CircularProgress /></Box>;
+  if (me.isLoading && loc.pathname !== "/login") return <Box sx={{ display: "grid", placeItems: "center", height: "100vh" }}><CircularProgress /></Box>;
   if (!me.data) {
     return (
       <Routes>

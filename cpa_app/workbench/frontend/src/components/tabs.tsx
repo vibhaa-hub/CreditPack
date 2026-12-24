@@ -2,9 +2,9 @@ import { useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import {
-  Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Chip, FormControlLabel, Grid2 as Grid,
+  Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Card, CardContent, Chip, FormControlLabel, Grid2 as Grid,
   LinearProgress, Link, List, ListItem, ListItemIcon, ListItemText, Stack, Switch, Table, TableBody, TableCell,
-  TableContainer, TableHead, TableRow, TextField, Typography
+  TableContainer, TableHead, TableRow, TextField, Typography, useTheme
 } from "@mui/material";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
@@ -80,8 +80,10 @@ export function progressSteps(d: CaseDetail): Step[] {
     detail: hits ? `${hits} waiting for review` : `${disp} reviewed`
   });
   const cra = d.human_tasks?.find(task => task.action === "record_cra");
-  if (cra) out.push({ label: "Customer risk assessment", done: !["pending", "blocked"].includes(cra.status),
-    detail: cra.status === "excepted" ? "Exception approved" : nice(cra.status), tab: "checks" });
+  if (cra) out.push({
+    label: "Customer risk assessment", done: !["pending", "blocked"].includes(cra.status),
+    detail: cra.status === "excepted" ? "Exception approved" : nice(cra.status), tab: "checks"
+  });
   if (st.registry_record?.status === "unavailable") out.push({
     label: "Manual registry verification recorded",
     done: !!st.registry_verification, tab: "evidence",
@@ -110,8 +112,8 @@ export function progressSteps(d: CaseDetail): Step[] {
   out.push(["CONFIRM", "CONFIRMED"].includes(request)
     ? { label: "Unchanged lending and pricing confirmed", done: request === "CONFIRMED", tab: "request" }
     : st.lending_request
-    ? { label: "Pricing and terms authorised", done: !!st.pricing_authorised_by, tab: "request" }
-    : { label: "Lending request recorded", done: false, tab: "request" });
+      ? { label: "Pricing and terms authorised", done: !!st.pricing_authorised_by, tab: "request" }
+      : { label: "Lending request recorded", done: false, tab: "request" });
   if (g) out.push({
     label: "Readiness check passed", done: g.submission_may_be_authorised || !!st.submitted, tab: "gate",
     detail: g.gaps.length ? `${g.gaps.length} blocking item${g.gaps.length === 1 ? "" : "s"}` : undefined
@@ -496,222 +498,1005 @@ export function DocumentsTab({ d }: P) {
 // ---------------------------------------------------------------- Entity & registry
 export function EvidenceTab({ d }: P) {
   const st = d.state, act = useAct(d.sid), p = d.permissions;
+  const theme = useTheme();
+  const dark = theme.palette.mode === "dark";
   const reg = st.registry_record, provider = reg?.provider ?? "Companies House";
   const docs: Any[] = st.documents ?? [];
   const cr = typeof st.credit_reference === "object" ? st.credit_reference : null;
+  const parties = d.parties ?? [];
+  const discrepancies: Any[] = st.registry_discrepancies ?? [];
+  const duplicates: Any[] = st.possible_duplicates ?? [];
+  const openDiscrepancies = discrepancies.filter((x) => !x.resolved_by).length;
+  const openDuplicates = duplicates.filter((x) => !x.resolved_by).length;
+
+  const palette = dark
+    ? {
+      cardBg: "#1B1E1C",
+      cardBorder: "rgba(255,255,255,0.09)",
+      trayBg: "#141716",
+      trayBorder: "rgba(255,255,255,0.08)",
+      tileBg: "#1B1E1C",
+      tileBorder: "rgba(255,255,255,0.08)",
+      divider: "rgba(255,255,255,0.08)",
+      ink: "#F2F1EC",
+      inkSub: "#A2A8A3",
+      inkMuted: "#7E8580",
+      pillBg: "#242826",
+      pillBorder: "rgba(255,255,255,0.12)",
+      pillText: "#E2E1DB",
+      emerald: "#2FA376",
+      emeraldText: "#5CD19C",
+      emeraldBg: "rgba(47, 163, 118, 0.15)",
+      emeraldBorder: "rgba(47, 163, 118, 0.34)",
+      amberText: "#F2BE63",
+      amberBg: "rgba(240, 185, 90, 0.14)",
+      amberBorder: "rgba(240, 185, 90, 0.34)",
+      amberAccent: "#E5A93B",
+      errorText: "#F4877C",
+      errorBg: "rgba(242, 125, 114, 0.15)",
+      errorBorder: "rgba(242, 125, 114, 0.34)",
+      tealText: "#6CD0E4",
+      tealBg: "rgba(95, 194, 214, 0.12)",
+      tealBorder: "rgba(95, 194, 214, 0.30)",
+      btnBg: "#222624",
+      btnBorder: "rgba(255,255,255,0.16)",
+      btnHoverBg: "#2A2F2C",
+      rowHover: "rgba(255,255,255,0.03)",
+    }
+    : {
+      cardBg: "#FFFFFF",
+      cardBorder: "#DFDCD3",
+      trayBg: "#F8F7F3",
+      trayBorder: "#E8E5DD",
+      tileBg: "#FFFFFF",
+      tileBorder: "#E5E2D9",
+      divider: "#ECE9E1",
+      ink: "#181A17",
+      inkSub: "#5C615B",
+      inkMuted: "#777C76",
+      pillBg: "#F4F2EC",
+      pillBorder: "#DDD9CE",
+      pillText: "#262925",
+      emerald: "#134E3A",
+      emeraldText: "#146C43",
+      emeraldBg: "#EBF7F0",
+      emeraldBorder: "#BCE3CE",
+      amberText: "#9A5B00",
+      amberBg: "#FEF5E6",
+      amberBorder: "#F2D7A8",
+      amberAccent: "#C77D12",
+      errorText: "#B42318",
+      errorBg: "#FEF0EE",
+      errorBorder: "#F5C6C1",
+      tealText: "#1B5E6E",
+      tealBg: "#EDF6F8",
+      tealBorder: "#C3DFE6",
+      btnBg: "#FFFFFF",
+      btnBorder: "#CFCBC0",
+      btnHoverBg: "#F6F5F0",
+      rowHover: "#FAF9F6",
+    };
+
+  const cardSx = {
+    borderRadius: "12px",
+    bgcolor: palette.cardBg,
+    backgroundImage: "none",
+    borderColor: palette.cardBorder,
+    boxShadow: dark ? "none" : "0 1px 4px rgba(24, 24, 20, 0.03)",
+    height: "100%",
+  };
+
+  const outlinedBtnWrapSx = {
+    "& .MuiButton-outlined": {
+      borderRadius: "8px",
+      px: 1.6,
+      py: 0.65,
+      fontSize: 13,
+      fontWeight: 600,
+      bgcolor: palette.btnBg,
+      borderColor: palette.btnBorder,
+      color: palette.ink,
+      "&:hover": {
+        bgcolor: palette.btnHoverBg,
+        borderColor: dark ? "rgba(255,255,255,0.26)" : "#B5B0A4",
+      },
+    },
+  };
+
+  const pill = (text: ReactNode, tone: "stone" | "emerald" | "amber" | "error" | "teal" = "stone", mono = false) => {
+    const styles = tone === "emerald"
+      ? { bg: palette.emeraldBg, border: palette.emeraldBorder, color: palette.emeraldText }
+      : tone === "amber"
+        ? { bg: palette.amberBg, border: palette.amberBorder, color: palette.amberText }
+        : tone === "error"
+          ? { bg: palette.errorBg, border: palette.errorBorder, color: palette.errorText }
+          : tone === "teal"
+            ? { bg: palette.tealBg, border: palette.tealBorder, color: palette.tealText }
+            : { bg: palette.pillBg, border: palette.pillBorder, color: palette.pillText };
+    return (
+      <Box
+        component="span"
+        sx={{
+          display: "inline-flex",
+          alignItems: "center",
+          px: 1.05,
+          py: 0.25,
+          borderRadius: "999px",
+          border: "1px solid",
+          borderColor: styles.border,
+          bgcolor: styles.bg,
+          color: styles.color,
+          fontSize: 12,
+          fontWeight: 600,
+          lineHeight: 1.4,
+          whiteSpace: "nowrap",
+          ...(mono ? { fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace", letterSpacing: "0.01em" } : {}),
+        }}
+      >
+        {text}
+      </Box>
+    );
+  };
+
+  const cardHeader = (title: ReactNode, sub?: ReactNode, action?: ReactNode, countBadge?: ReactNode) => (
+    <Stack
+      direction={{ xs: "column", sm: "row" }}
+      spacing={1.5}
+      justifyContent="space-between"
+      alignItems={{ sm: "center" }}
+      sx={{
+        px: { xs: 2, sm: 2.75 },
+        py: 2,
+        borderBottom: "1px solid",
+        borderColor: palette.divider,
+      }}
+    >
+      <Box sx={{ minWidth: 0 }}>
+        <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+          <Typography variant="h6" sx={{ fontSize: 16, fontWeight: 700, letterSpacing: "-0.015em", color: palette.ink }}>
+            {title}
+          </Typography>
+          {countBadge}
+        </Stack>
+        {sub && (
+          <Typography variant="body2" sx={{ mt: 0.3, fontSize: 13, color: palette.inkSub }}>
+            {sub}
+          </Typography>
+        )}
+      </Box>
+      {action && <Box sx={{ flexShrink: 0, ...outlinedBtnWrapSx }}>{action}</Box>}
+    </Stack>
+  );
+
+  const hasBothPanels = Boolean(reg?.entity && cr);
+
   return (
-    <Grid container spacing={2}>
+    <Grid container spacing={2.25}>
+      {/* 1. Entity Registry & Credit Reference */}
       <Grid size={12}>
-        <Section title="Companies House and credit reference"
-          sub={reg?.retrieved ? `Checked ${String(reg.retrieved).slice(0, 10)} with ${provider}` : "Filled in when the agents look the company up"}
-          action={<ActionDialog button="Record credit report" title="Record a credit report" submitLabel="Record" variant="outlined"
-            perm={p.record_credit_report} sid={uploadSid(d)}
-            fields={[{ name: "doc_id", label: "Report document", required: true, type: "document", options: docOptions(docs) },
-            { name: "provider", label: "Provider (e.g. Experian, Equifax)", required: true },
-            { name: "report_date", label: "Report date", required: true, type: "date" },
-            { name: "result", label: "Result (score, band, key findings)", required: true, multiline: true },
-            { name: "note", label: "Note (optional)" }]}
-            onSubmit={(v) => act.mutateAsync({ action: "record_credit_report", body: v })}>
-            <Typography variant="body2" color="text.secondary">
-              Use this when no automatic credit reference lookup is available, or to rely on a bureau report instead of
-              public-record indicators. The report's own date decides whether it is still current.
-            </Typography>
-          </ActionDialog>}>
-          {!reg && !cr ? <Empty>Not looked up yet.</Empty> : (
-            <Stack spacing={1.5}>
-              {reg?.status === "not_found" && (
-                <Alert severity="error">
-                  Company <b>{reg.registered_number}</b> was <b>not found</b> on {provider} ({String(reg.retrieved).slice(0, 10)}). The case owner must resolve this before submission.
-                  {isSafeHttpUrl(reg.verification_url) && (
-                    <Box sx={{ mt: 0.5 }}>
-                      <Link href={reg.verification_url} target="_blank" rel="noopener noreferrer" underline="hover" variant="caption" sx={{ display: "inline-flex", alignItems: "center", gap: 0.4 }}>
-                        Check on Companies House <OpenInNewIcon sx={{ fontSize: 12 }} />
-                      </Link>
-                    </Box>
-                  )}
-                </Alert>
-              )}
-              {reg?.status === "unavailable" && !st.registry_verification && (
-                <Alert severity="warning" action={
-                  <ActionDialog button="Record registry verification" title="Record a manual registry verification" submitLabel="Record" variant="outlined"
-                    perm={p.record_registry_verification} sid={uploadSid(d)}
-                    fields={[{ name: "doc_id", label: "Evidence document (e.g. Companies House extract)", required: true, type: "document", options: docOptions(docs) },
-                    { name: "source", label: "Where you checked (e.g. Companies House website)", required: true },
-                    { name: "checked_date", label: "Date checked", required: true, type: "date", initial: today() },
-                    { name: "outcome", label: "Outcome", options: ["matches supplied details", "differences found"] },
-                    { name: "details", label: "What was checked (name, number, status, directors, shareholders) and any differences", required: true, multiline: true }]}
-                    onSubmit={(v) => act.mutateAsync({ action: "record_registry_verification", body: v })}>
-                    <Typography variant="body2" color="text.secondary">
-                      The automatic Companies House lookup was unavailable. Check the register another way, attach the evidence and
-                      record what you checked. "Differences found" keeps the case blocked until they are resolved or an exception is authorised.
-                    </Typography>
-                  </ActionDialog>}>
-                  The {provider} lookup was <b>unavailable</b> ({String(reg.retrieved).slice(0, 10)}). An Onboarding Analyst must check the register another way and record it with evidence.
-                </Alert>
-              )}
-              {st.registry_verification && (
-                <Box sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
-                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-                    <Typography variant="body2" fontWeight={600}>Manual registry verification:</Typography>
-                    <Typography variant="caption" color="text.secondary">{st.registry_verification.source}, checked {st.registry_verification.as_at}</Typography>
-                    <StatusChip tone={st.registry_verification.outcome === "differences found" ? "warning" : "success"} label={st.registry_verification.outcome} />
-                    {reg?.status !== "unavailable" && <Chip size="small" variant="outlined" label="replaced by the live Companies House record" />}
-                  </Stack>
-                  <Typography variant="body2" sx={{ mt: 0.5, whiteSpace: "pre-wrap" }}>{st.registry_verification.details}</Typography>
-                  <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
-                    Evidence: <DocLink sid={d.sid} docId={st.registry_verification.document?.doc_id} name={st.registry_verification.document?.filename} />
-                    {" "}· recorded by {st.registry_verification.recorded_by} on {st.registry_verification.recorded_on}
-                  </Typography>
-                </Box>
-              )}
-              {reg?.entity && (
-                <Box sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
-                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mb: 0.5 }}>
-                    <Typography variant="body2" fontWeight={600}>{reg.entity.name}</Typography>
-                    <Chip size="small" label={`Company no. ${reg.entity.registered_number}`} variant="outlined" />
-                    <StatusChip tone={reg.status === "active" ? "success" : "error"} label={nice(reg.status ?? "unknown")} />
-                    {reg.entity.legal_form && <Chip size="small" label={nice(reg.entity.legal_form)} variant="outlined" />}
-                    {isSafeHttpUrl(reg.verification_url) && (
-                      <Link href={reg.verification_url} target="_blank" rel="noopener noreferrer" underline="hover" variant="caption" sx={{ display: "inline-flex", alignItems: "center", gap: 0.4 }}>
-                        Check on Companies House <OpenInNewIcon sx={{ fontSize: 12 }} />
-                      </Link>
-                    )}
-                  </Stack>
-                  {reg.entity.registered_address && (
-                    <Typography variant="caption" color="text.secondary" display="block">Registered office: {reg.entity.registered_address}</Typography>
-                  )}
-                  {Array.isArray(reg.directors) && reg.directors.length > 0 && (
-                    <Typography variant="caption" display="block" sx={{ mt: 0.5 }}>
-                      <b>Current directors on the register ({reg.directors.length}):</b> {reg.directors.join(", ")}
-                    </Typography>
-                  )}
-                  {Array.isArray(reg.shareholders) && reg.shareholders.length > 0 && (
-                    <Typography variant="caption" display="block">
-                      <b>People with significant control / shareholders:</b> {reg.shareholders.map((s: Any) =>
-                        `${s.name}${s.ownership_band ? ` (${s.ownership_band})` : s.pct != null ? ` (${s.pct}%)` : ""}`).join(", ")}
-                    </Typography>
-                  )}
-                  {reg.charges && typeof reg.charges === "object" && (
-                    <Typography variant="caption" color="text.secondary" display="block">
-                      Charges: {reg.charges.total} in total ({reg.charges.outstanding} outstanding, {reg.charges.satisfied} satisfied) · Insolvency history: {reg.has_insolvency_history ? "yes" : "none"}
-                    </Typography>
-                  )}
-                </Box>
-              )}
-              {cr?.basis === "manual_report" && (
-                <Box sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
-                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-                    <Typography variant="body2" fontWeight={600}>Credit report:</Typography>
-                    <Typography variant="caption" color="text.secondary">{cr.provider}, dated {cr.as_at}</Typography>
-                    <Chip size="small" variant="outlined" label="recorded by a person" />
-                  </Stack>
-                  <Typography variant="body2" sx={{ mt: 0.5, whiteSpace: "pre-wrap" }}>{cr.result}</Typography>
-                  {cr.note && <Typography variant="caption" display="block">{cr.note}</Typography>}
-                  <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
-                    Report: <DocLink sid={d.sid} docId={cr.document?.doc_id} name={cr.document?.filename} /> · recorded by {cr.recorded_by} on {cr.retrieved}
-                  </Typography>
-                </Box>
-              )}
-              {cr && cr.basis !== "manual_report" && (
-                <Box sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
-                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-                    <Typography variant="body2" fontWeight={600}>Credit check:</Typography>
-                    <Typography variant="caption" color="text.secondary">{cr.provider}</Typography>
-                    {typeof cr.risk_band === "string" && (
-                      <StatusChip tone={cr.risk_band === "low_public_risk" ? "success" : cr.risk_band === "elevated_public_risk" ? "warning" : "error"}
-                        label={nice(cr.risk_band)} />
-                    )}
-                  </Stack>
-                  <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
-                    Accounts overdue: {cr.accounts_overdue ? "yes" : "no"} · Confirmation statement overdue: {cr.confirmation_statement_overdue ? "yes" : "no"} · Outstanding charges: {cr.charges_outstanding ?? "—"} · Checked: {String(cr.retrieved ?? cr.as_at ?? "").slice(0, 10)}
-                  </Typography>
-                  <EvidenceSources items={cr.evidence_items} compact />
-                </Box>
-              )}
-            </Stack>
+        <Card sx={cardSx}>
+          {cardHeader(
+            "Entity Registry & Credit Reference",
+            reg?.retrieved
+              ? `Verified ${String(reg.retrieved).slice(0, 10)} · Source: ${provider}`
+              : "Populated automatically upon registry and credit reference verification",
+            <ActionDialog
+              button="Record credit report"
+              title="Record a credit report"
+              submitLabel="Record"
+              variant="outlined"
+              perm={p.record_credit_report}
+              sid={uploadSid(d)}
+              fields={[
+                { name: "doc_id", label: "Report document", required: true, type: "document", options: docOptions(docs) },
+                { name: "provider", label: "Provider (e.g. Experian, Equifax)", required: true },
+                { name: "report_date", label: "Report date", required: true, type: "date" },
+                { name: "result", label: "Result (score, band, key findings)", required: true, multiline: true },
+                { name: "note", label: "Note (optional)" },
+              ]}
+              onSubmit={(v) => act.mutateAsync({ action: "record_credit_report", body: v })}
+            >
+              <Typography variant="body2" color="text.secondary">
+                Record a credit bureau report when automated lookup is unavailable or when overriding public-record indicators. Validity is assessed from the report date.
+              </Typography>
+            </ActionDialog>,
           )}
-        </Section>
-      </Grid>
-      <Grid size={{ xs: 12, md: 6 }}>
-        <Section title="Parties" sub="Each party has its own reference, because two people can share a name">
-          {(d.parties ?? []).length <= 1 ? <Empty>None recorded.</Empty> : (
-            <TableContainer><Table size="small"><TableHead><TableRow><TableCell>Ref.</TableCell><TableCell>Name</TableCell><TableCell>Roles</TableCell>
-              <TableCell>Share %</TableCell><TableCell>Identifiers</TableCell></TableRow></TableHead>
-              <TableBody>{d.parties.map((x) => (
-                <TableRow key={x.party_id} sx={{ opacity: x.dismissed ? 0.55 : 1 }}>
-                  <TableCell><b>{x.party_id}</b></TableCell>
-                  <TableCell>
-                    <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap" useFlexGap>
-                      <span>{x.name}</span>
-                      {x.source === "Companies House" && <Chip size="small" variant="outlined" color="info" label="from Companies House" />}
-                      {x.dismissed && <Chip size="small" label="dismissed" />}
-                      {!x.dismissed && x.name_resolved === false && <StatusChip tone="warning" label="Name not confirmed: sanctions check on hold" />}
-                    </Stack>
-                    {Array.isArray(x.aliases) && x.aliases.length > 0 && (
-                      <Typography variant="caption" color="text.secondary" display="block">Name the dealer gave: {x.aliases.join(", ")}</Typography>
-                    )}
-                  </TableCell>
-                  <TableCell>{x.roles.map(nice).join(", ")}{!x.individual && x.party_id !== "P-0" && " (company)"}</TableCell><TableCell>{x.pct ?? ""}</TableCell>
-                  <TableCell><Typography variant="caption">{identifiers(x) || <i>none: identity rests on the name alone</i>}</Typography></TableCell></TableRow>))}</TableBody></Table></TableContainer>)}
-        </Section>
-      </Grid>
-      <Grid size={{ xs: 12, md: 6 }}>
-        <Section title="Possible duplicate parties" sub="Same name and nothing to tell them apart. Only the case owner decides.">
-          {(st.possible_duplicates ?? []).length === 0 ? <Empty>None.</Empty> : (
-            <Stack spacing={1.5}>{st.possible_duplicates.map((x: Any, i: number) => {
-              const both = (x.party_ids as string[]).map((id) => d.parties.find((q) => q.party_id === id));
-              return (
-                <Box key={x.id}>
-                  <Typography variant="body2"><b>{x.party_ids.join(" and ")}</b> share the name <i>{x.name}</i></Typography>
-                  {x.resolved_by ? <Typography variant="caption" color="success.main">{x.outcome === "merge" ? "Merged" : "Different people"}: {x.resolved_by}, {x.reason}</Typography>
-                    : <ActionDialog button="Decide" title={`Possible duplicate: ${x.party_ids.join(" / ")}`} submitLabel="Record decision" variant="outlined"
-                      perm={p.resolve_duplicate_party}
-                      fields={[{
-                        name: "outcome", label: "Decision", options: [{ value: "distinct", label: "Different people: keep both" },
-                        { value: "merge", label: "Same person: merge into the lower reference" }]
-                      },
-                      { name: "reason", label: "Reason (the evidence you relied on)", required: true, multiline: true }]}
-                      onSubmit={(v) => act.mutateAsync({ action: "resolve_duplicate_party", body: { ...v, idx: i, _prereq: d.prereq[`dup:${i}`] } })}>
-                      {both.map((q, n) => q && (
-                        <Alert key={n} severity="info"><b>{q.name} ({q.party_id})</b>: {q.roles.map(nice).join(", ")}. {identifiers(q) || "No identifiers."}
-                          {" "}Checks: {(st.checks ?? []).filter((c: Any) => c.party_id === q.party_id).map((c: Any) => `${nice(c.check)} ${nice(c.result).toLowerCase()}`).join(", ") || "none"}.</Alert>))}
-                    </ActionDialog>}
-                </Box>);
-            })}</Stack>)}
-        </Section>
-      </Grid>
-      <Grid size={12}>
-        <Section title="Differences from Companies House"
-          sub={reg?.status === "not_found" ? `Company not found on ${provider}`
-            : reg?.status === "unavailable" ? `${provider} was unavailable` : undefined}>
-          {(st.registry_discrepancies ?? []).length === 0 ? (
-            reg?.status === "unavailable"
-              ? <Alert severity="warning">The comparison could not run because the Companies House lookup was unavailable.</Alert>
-              : <Empty>None.</Empty>
-          ) : (
-            <Stack spacing={1.5}>{st.registry_discrepancies.map((x: Any, i: number) => (
-              <Box key={i}>
-                <Typography variant="body2">
-                  <b>{nice(x.field)}</b>{x.party_id && ` (${x.party_id})`}{x.registry_party_id && ` [added as ${x.registry_party_id}]`}: {plain(x.issue)}. Dealer said <i>{x.supplied ?? "nothing"}</i>, register shows <i>{x.registry ?? "nothing"}</i>{x.officer_id && ` (officer ${x.officer_id})`}
+          <CardContent sx={{ px: { xs: 2, sm: 2.75 }, py: 2.25 }}>
+            {!reg && !cr ? (
+              <Box sx={{ p: 2, borderRadius: "10px", bgcolor: palette.trayBg, border: "1px solid", borderColor: palette.trayBorder }}>
+                <Typography variant="body2" sx={{ color: palette.inkSub }}>
+                  Registry and credit reference checks have not yet been executed.
                 </Typography>
-                {x.resolved_by ? (
-                  <Typography variant="caption" color="success.main">
-                    Resolved by {x.resolved_by}{x.resolution_mode ? ` (${nice(x.resolution_mode).toLowerCase()})` : ""}: {x.resolution}
-                    {Array.isArray(x.auto_screened) && x.auto_screened.length > 0 && ` · Screened automatically: ${x.auto_screened.join(", ")}`}
-                  </Typography>
-                ) : p.resolve_discrepancy?.allowed ? (
-                  <Box sx={{ mt: 0.5 }}>
-                    <DiscrepancyDialog
-                      discrepancy={x}
-                      party={x.party_id ? d.parties.find((q) => q.party_id === x.party_id) : undefined}
-                      verificationUrl={reg?.verification_url}
-                      providerName={reg?.provider}
-                      onSubmit={(payload) => act.mutateAsync({ action: "resolve_discrepancy", body: { ...payload, idx: i, _prereq: d.prereq[`disc:${i}`] } })}
-                    />
+              </Box>
+            ) : (
+              <Stack spacing={2}>
+                {reg?.status === "not_found" && (
+                  <Alert severity="error" sx={{ borderRadius: "8px" }}>
+                    Company number <b>{reg.registered_number}</b> was not found on {provider} (checked {String(reg.retrieved).slice(0, 10)}). Resolution by the Case Owner is required prior to submission.
+                    {isSafeHttpUrl(reg.verification_url) && (
+                      <Box sx={{ mt: 0.5 }}>
+                        <Link
+                          href={reg.verification_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          underline="hover"
+                          variant="caption"
+                          sx={{ display: "inline-flex", alignItems: "center", gap: 0.4, fontWeight: 600 }}
+                        >
+                          View on {provider} <OpenInNewIcon sx={{ fontSize: 12 }} />
+                        </Link>
+                      </Box>
+                    )}
+                  </Alert>
+                )}
+
+                {reg?.status === "unavailable" && !st.registry_verification && (
+                  <Alert
+                    severity="warning"
+                    sx={{ borderRadius: "8px", alignItems: "center" }}
+                    action={
+                      <Box sx={outlinedBtnWrapSx}>
+                        <ActionDialog
+                          button="Record registry verification"
+                          title="Record a manual registry verification"
+                          submitLabel="Record"
+                          variant="outlined"
+                          perm={p.record_registry_verification}
+                          sid={uploadSid(d)}
+                          fields={[
+                            { name: "doc_id", label: "Evidence document (e.g. Companies House extract)", required: true, type: "document", options: docOptions(docs) },
+                            { name: "source", label: "Where you checked (e.g. Companies House website)", required: true },
+                            { name: "checked_date", label: "Date checked", required: true, type: "date", initial: today() },
+                            { name: "outcome", label: "Outcome", options: ["matches supplied details", "differences found"] },
+                            { name: "details", label: "What was checked (name, number, status, directors, shareholders) and any differences", required: true, multiline: true },
+                          ]}
+                          onSubmit={(v) => act.mutateAsync({ action: "record_registry_verification", body: v })}
+                        >
+                          <Typography variant="body2" color="text.secondary">
+                            Automated Companies House verification is unavailable. Verify company particulars manually via the official register, attach supporting evidence, and record your findings. Selecting &ldquo;Differences found&rdquo; maintains the submission hold until resolved or cleared by an authorised exception.
+                          </Typography>
+                        </ActionDialog>
+                      </Box>
+                    }
+                  >
+                    Automated lookup via {provider} was unavailable on {String(reg.retrieved).slice(0, 10)}. An Onboarding Analyst must complete a manual registry verification with supporting evidence.
+                  </Alert>
+                )}
+
+                {st.registry_verification && (
+                  <Box
+                    sx={{
+                      p: 2,
+                      borderRadius: "10px",
+                      bgcolor: palette.trayBg,
+                      border: "1px solid",
+                      borderColor: palette.trayBorder,
+                    }}
+                  >
+                    <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                      <Typography variant="body2" sx={{ fontWeight: 700, color: palette.ink }}>
+                        Manual Registry Verification
+                      </Typography>
+                      <Typography variant="caption" sx={{ color: palette.inkSub }}>
+                        {st.registry_verification.source} · Verified {st.registry_verification.as_at}
+                      </Typography>
+                      {pill(
+                        st.registry_verification.outcome,
+                        st.registry_verification.outcome === "differences found" ? "amber" : "emerald",
+                      )}
+                      {reg?.status !== "unavailable" && pill("Superseded by live registry record", "stone")}
+                    </Stack>
+                    <Typography variant="body2" sx={{ mt: 1, whiteSpace: "pre-wrap", color: palette.ink }}>
+                      {st.registry_verification.details}
+                    </Typography>
+                    <Typography variant="caption" display="block" sx={{ mt: 0.75, color: palette.inkSub }}>
+                      Evidence: <DocLink sid={d.sid} docId={st.registry_verification.document?.doc_id} name={st.registry_verification.document?.filename} />
+                      {" "}· Recorded by {st.registry_verification.recorded_by} on {st.registry_verification.recorded_on}
+                    </Typography>
                   </Box>
-                ) : <Box sx={{ mt: 0.5 }}><Locked button="Resolve" perm={p.resolve_discrepancy} /></Box>}
-              </Box>))}</Stack>)}
-        </Section>
+                )}
+
+                {(reg?.entity || cr) && (
+                  <Grid container spacing={2}>
+                    {reg?.entity && (
+                      <Grid size={{ xs: 12, lg: hasBothPanels ? 7 : 12 }}>
+                        <Box
+                          sx={{
+                            p: 2.25,
+                            height: "100%",
+                            borderRadius: "10px",
+                            bgcolor: palette.trayBg,
+                            border: "1px solid",
+                            borderColor: palette.trayBorder,
+                          }}
+                        >
+                          <Stack spacing={1.75}>
+                            <Stack direction="row" spacing={1} justifyContent="space-between" alignItems="flex-start" flexWrap="wrap" useFlexGap>
+                              <Stack direction="row" spacing={0.85} alignItems="center" flexWrap="wrap" useFlexGap>
+                                <Typography sx={{ fontSize: 15.5, fontWeight: 700, letterSpacing: "-0.01em", color: palette.ink }}>
+                                  {reg.entity.name}
+                                </Typography>
+                                {reg.entity.registered_number && pill(reg.entity.registered_number, "stone", true)}
+                                {reg.entity.legal_form && pill(nice(reg.entity.legal_form), "stone")}
+                                {pill(nice(reg.status ?? "unknown"), reg.status === "active" ? "emerald" : "error")}
+                              </Stack>
+                              {isSafeHttpUrl(reg.verification_url) && (
+                                <Link
+                                  href={reg.verification_url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  underline="hover"
+                                  sx={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: 0.45,
+                                    fontSize: 13,
+                                    fontWeight: 600,
+                                    color: palette.emeraldText,
+                                    flexShrink: 0,
+                                  }}
+                                >
+                                  View on {provider} <OpenInNewIcon sx={{ fontSize: 14 }} />
+                                </Link>
+                              )}
+                            </Stack>
+
+                            {reg.entity.registered_address && (
+                              <Box>
+                                <Typography sx={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase", color: palette.inkMuted, mb: 0.35 }}>
+                                  Registered Office
+                                </Typography>
+                                <Typography variant="body2" sx={{ fontSize: 13.5, color: palette.ink }}>
+                                  {reg.entity.registered_address}
+                                </Typography>
+                              </Box>
+                            )}
+
+                            {reg.charges && typeof reg.charges === "object" && (
+                              <Stack
+                                direction="row"
+                                spacing={2}
+                                flexWrap="wrap"
+                                useFlexGap
+                                alignItems="center"
+                                sx={{
+                                  py: 1,
+                                  borderTop: "1px solid",
+                                  borderBottom: "1px solid",
+                                  borderColor: palette.divider,
+                                }}
+                              >
+                                <Typography variant="body2" sx={{ fontSize: 13, color: palette.inkSub }}>
+                                  Charges:{" "}
+                                  <Box component="span" sx={{ fontWeight: 700, color: palette.ink }}>
+                                    {reg.charges.total} total
+                                  </Box>{" "}
+                                  ({reg.charges.outstanding} outstanding · {reg.charges.satisfied} satisfied)
+                                </Typography>
+                                <Stack direction="row" spacing={0.75} alignItems="center">
+                                  <Box
+                                    sx={{
+                                      width: 7,
+                                      height: 7,
+                                      borderRadius: "50%",
+                                      bgcolor: reg.has_insolvency_history ? palette.errorText : palette.emerald,
+                                    }}
+                                  />
+                                  <Typography variant="body2" sx={{ fontSize: 13, color: palette.inkSub }}>
+                                    Insolvency History:{" "}
+                                    <Box
+                                      component="span"
+                                      sx={{
+                                        fontWeight: 700,
+                                        color: reg.has_insolvency_history ? palette.errorText : palette.ink,
+                                      }}
+                                    >
+                                      {reg.has_insolvency_history ? "Recorded" : "None recorded"}
+                                    </Box>
+                                  </Typography>
+                                </Stack>
+                              </Stack>
+                            )}
+
+                            {Array.isArray(reg.directors) && reg.directors.length > 0 && (
+                              <Box>
+                                <Typography sx={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase", color: palette.inkMuted, mb: 0.85 }}>
+                                  Registered Directors ({reg.directors.length})
+                                </Typography>
+                                <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
+                                  {reg.directors.map((name: string, idx: number) => (
+                                    <Box
+                                      key={`${name}-${idx}`}
+                                      component="span"
+                                      sx={{
+                                        px: 1.2,
+                                        py: 0.4,
+                                        borderRadius: "999px",
+                                        bgcolor: palette.tileBg,
+                                        border: "1px solid",
+                                        borderColor: palette.tileBorder,
+                                        fontSize: 12.5,
+                                        fontWeight: 500,
+                                        color: palette.ink,
+                                      }}
+                                    >
+                                      {name}
+                                    </Box>
+                                  ))}
+                                </Stack>
+                              </Box>
+                            )}
+
+                            {Array.isArray(reg.shareholders) && reg.shareholders.length > 0 && (
+                              <Box>
+                                <Typography sx={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase", color: palette.inkMuted, mb: 0.85 }}>
+                                  Persons with Significant Control (PSC) &amp; Shareholders
+                                </Typography>
+                                <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
+                                  {reg.shareholders.map((s: Any, idx: number) => (
+                                    <Box
+                                      key={`${s.name}-${idx}`}
+                                      component="span"
+                                      sx={{
+                                        px: 1.2,
+                                        py: 0.4,
+                                        borderRadius: "999px",
+                                        bgcolor: palette.tileBg,
+                                        border: "1px solid",
+                                        borderColor: palette.tileBorder,
+                                        fontSize: 12.5,
+                                        color: palette.ink,
+                                      }}
+                                    >
+                                      <b>{s.name}</b>
+                                      {s.ownership_band ? ` · ${s.ownership_band}` : s.pct != null ? ` · ${s.pct}%` : ""}
+                                    </Box>
+                                  ))}
+                                </Stack>
+                              </Box>
+                            )}
+                          </Stack>
+                        </Box>
+                      </Grid>
+                    )}
+
+                    {cr && (
+                      <Grid size={{ xs: 12, lg: hasBothPanels ? 5 : 12 }}>
+                        <Box
+                          sx={{
+                            p: 2.25,
+                            height: "100%",
+                            borderRadius: "10px",
+                            bgcolor: palette.trayBg,
+                            border: "1px solid",
+                            borderColor: palette.trayBorder,
+                          }}
+                        >
+                          {cr.basis === "manual_report" ? (
+                            <Stack spacing={1.5}>
+                              <Stack direction="row" spacing={1} justifyContent="space-between" alignItems="flex-start" flexWrap="wrap" useFlexGap>
+                                <Box>
+                                  <Typography sx={{ fontSize: 15, fontWeight: 700, color: palette.ink }}>
+                                    Bureau Credit Report
+                                  </Typography>
+                                  <Typography variant="caption" sx={{ color: palette.inkSub }}>
+                                    {cr.provider} · Dated {cr.as_at}
+                                  </Typography>
+                                </Box>
+                                {pill("Manual Bureau Report", "stone")}
+                              </Stack>
+                              <Box
+                                sx={{
+                                  p: 1.5,
+                                  borderRadius: "8px",
+                                  bgcolor: palette.tileBg,
+                                  border: "1px solid",
+                                  borderColor: palette.tileBorder,
+                                }}
+                              >
+                                <Typography variant="body2" sx={{ whiteSpace: "pre-wrap", color: palette.ink }}>
+                                  {cr.result}
+                                </Typography>
+                                {cr.note && (
+                                  <Typography variant="caption" display="block" sx={{ mt: 0.75, color: palette.inkSub }}>
+                                    {cr.note}
+                                  </Typography>
+                                )}
+                              </Box>
+                              <Typography variant="caption" sx={{ color: palette.inkSub }}>
+                                Report: <DocLink sid={d.sid} docId={cr.document?.doc_id} name={cr.document?.filename} /> · Recorded by {cr.recorded_by} on {cr.retrieved}
+                              </Typography>
+                            </Stack>
+                          ) : (
+                            <Stack spacing={1.75}>
+                              <Stack direction="row" spacing={1} justifyContent="space-between" alignItems="flex-start" flexWrap="wrap" useFlexGap>
+                                <Box>
+                                  <Typography sx={{ fontSize: 15, fontWeight: 700, color: palette.ink }}>
+                                    Credit Reference Assessment
+                                  </Typography>
+                                  <Typography variant="caption" sx={{ color: palette.inkSub }}>
+                                    {cr.provider}
+                                  </Typography>
+                                </Box>
+                                {typeof cr.risk_band === "string" && pill(
+                                  nice(cr.risk_band),
+                                  cr.risk_band === "low_public_risk" ? "emerald" : cr.risk_band === "elevated_public_risk" ? "amber" : "error",
+                                )}
+                              </Stack>
+
+                              <Grid container spacing={1.25}>
+                                {[
+                                  {
+                                    label: "Accounts Overdue",
+                                    value: cr.accounts_overdue ? "Yes" : "No",
+                                    color: cr.accounts_overdue ? palette.errorText : palette.emeraldText,
+                                  },
+                                  {
+                                    label: "Confirmation Statement",
+                                    value: cr.confirmation_statement_overdue ? "Overdue" : "Up to date",
+                                    color: cr.confirmation_statement_overdue ? palette.errorText : palette.emeraldText,
+                                  },
+                                  {
+                                    label: "Outstanding Charges",
+                                    value: cr.charges_outstanding ?? "—",
+                                    color: palette.ink,
+                                  },
+                                  {
+                                    label: "Assessment Date",
+                                    value: String(cr.retrieved ?? cr.as_at ?? "").slice(0, 10) || "—",
+                                    color: palette.ink,
+                                  },
+                                ].map((item) => (
+                                  <Grid key={item.label} size={6}>
+                                    <Box
+                                      sx={{
+                                        p: 1.35,
+                                        borderRadius: "8px",
+                                        bgcolor: palette.tileBg,
+                                        border: "1px solid",
+                                        borderColor: palette.tileBorder,
+                                      }}
+                                    >
+                                      <Typography sx={{ fontSize: 11.5, color: palette.inkSub, mb: 0.35 }}>
+                                        {item.label}
+                                      </Typography>
+                                      <Typography sx={{ fontSize: 14, fontWeight: 700, color: item.color }}>
+                                        {item.value}
+                                      </Typography>
+                                    </Box>
+                                  </Grid>
+                                ))}
+                              </Grid>
+
+                              {Array.isArray(cr.evidence_items) && cr.evidence_items.length > 0 && (() => {
+                                const items = cr.evidence_items.filter((x: Any) => x && (x.source || x.title || x.url || x.citation));
+                                if (!items.length) return null;
+                                const cleanCitation = (raw?: string | null) => {
+                                  if (!raw) return "";
+                                  const parts = String(raw).split(";").map((s) => s.trim()).filter(Boolean);
+                                  const filtered = reg?.entity
+                                    ? parts.filter((s) => !/^(?:status\s*:|charges\b|insolvency\s+history\s*:)/i.test(s))
+                                    : parts;
+                                  return filtered.join(" · ");
+                                };
+                                return (
+                                  <Box sx={{ pt: 1.25, borderTop: "1px solid", borderColor: palette.divider }}>
+                                    <Typography sx={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase", color: palette.inkMuted, mb: 0.85 }}>
+                                      Source Evidence
+                                    </Typography>
+                                    <Stack spacing={0.85}>
+                                      {items.map((item: Any, idx: number) => {
+                                        const note = [
+                                          cleanCitation(item.citation),
+                                          item.date && !String(item.title ?? "").includes(String(item.date)) ? item.date : "",
+                                        ].filter(Boolean).join(" · ");
+                                        return (
+                                          <Box
+                                            key={idx}
+                                            sx={{
+                                              px: 1.35,
+                                              py: 1,
+                                              borderRadius: "8px",
+                                              bgcolor: palette.tileBg,
+                                              border: "1px solid",
+                                              borderColor: palette.tileBorder,
+                                            }}
+                                          >
+                                            <Stack direction="row" spacing={0.85} alignItems="center" flexWrap="wrap" useFlexGap>
+                                              {pill(item.source || "External source", "stone")}
+                                              {isSafeHttpUrl(item.url) ? (
+                                                <Link
+                                                  href={item.url}
+                                                  target="_blank"
+                                                  rel="noopener noreferrer"
+                                                  underline="hover"
+                                                  sx={{
+                                                    display: "inline-flex",
+                                                    alignItems: "center",
+                                                    gap: 0.4,
+                                                    fontSize: 12.5,
+                                                    fontWeight: 600,
+                                                    color: palette.emeraldText,
+                                                    wordBreak: "break-word",
+                                                  }}
+                                                >
+                                                  <span>{item.title || item.url}</span>
+                                                  <OpenInNewIcon sx={{ fontSize: 13, flexShrink: 0 }} />
+                                                </Link>
+                                              ) : (
+                                                item.title && (
+                                                  <Typography sx={{ fontSize: 12.5, fontWeight: 600, color: palette.ink, wordBreak: "break-word" }}>
+                                                    {item.title}
+                                                  </Typography>
+                                                )
+                                              )}
+                                            </Stack>
+                                            {note && (
+                                              <Typography variant="caption" display="block" sx={{ mt: 0.5, fontSize: 12, color: palette.inkSub, wordBreak: "break-word" }}>
+                                                {note}
+                                              </Typography>
+                                            )}
+                                          </Box>
+                                        );
+                                      })}
+                                    </Stack>
+                                  </Box>
+                                );
+                              })()}
+                            </Stack>
+                          )}
+                        </Box>
+                      </Grid>
+                    )}
+                  </Grid>
+                )}
+              </Stack>
+            )}
+          </CardContent>
+        </Card>
+      </Grid>
+
+      {/* 2. Associated Parties & Officers (Full Width) */}
+      <Grid size={12}>
+        <Card sx={cardSx}>
+          {cardHeader(
+            "Associated Parties & Officers",
+            "Unique party references ensure unambiguous identification across screening, checks, and audit records.",
+            undefined,
+            parties.length > 1 ? pill(parties.length, "stone") : undefined,
+          )}
+          <CardContent sx={{ px: { xs: 2, sm: 2.75 }, py: 2.25 }}>
+            {parties.length <= 1 ? (
+              <Box sx={{ p: 2, borderRadius: "10px", bgcolor: palette.trayBg, border: "1px solid", borderColor: palette.trayBorder }}>
+                <Typography variant="body2" sx={{ color: palette.inkSub }}>
+                  No associated parties recorded yet.
+                </Typography>
+              </Box>
+            ) : (
+              <TableContainer
+                sx={{
+                  borderRadius: "10px",
+                  border: "1px solid",
+                  borderColor: palette.trayBorder,
+                  overflowX: "auto",
+                }}
+              >
+                <Table
+                  size="small"
+                  sx={{
+                    "& .MuiTableCell-head": {
+                      bgcolor: palette.trayBg,
+                      color: palette.inkMuted,
+                      fontSize: 11.5,
+                      fontWeight: 700,
+                      letterSpacing: "0.05em",
+                      textTransform: "uppercase",
+                      py: 1.35,
+                      px: 1.75,
+                      borderBottomColor: palette.trayBorder,
+                    },
+                    "& .MuiTableCell-body": {
+                      py: 1.45,
+                      px: 1.75,
+                      fontSize: 13.5,
+                      color: palette.ink,
+                      borderBottomColor: palette.divider,
+                      verticalAlign: "middle",
+                    },
+                    "& tbody tr:last-child td": { borderBottom: 0 },
+                    "& tbody tr:hover": { bgcolor: palette.rowHover },
+                  }}
+                >
+                  <TableHead>
+                    <TableRow>
+                      <TableCell sx={{ width: 96 }}>Reference</TableCell>
+                      <TableCell>Party Name</TableCell>
+                      <TableCell>Role(s)</TableCell>
+                      <TableCell sx={{ width: 110 }}>Ownership</TableCell>
+                      <TableCell>Identifiers</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {parties.map((x) => {
+                      const pctText = x.pct != null && String(x.pct).trim() !== ""
+                        ? (String(x.pct).includes("%") ? String(x.pct) : `${x.pct}%`)
+                        : "—";
+                      const idText = identifiers(x);
+                      return (
+                        <TableRow key={x.party_id} sx={{ opacity: x.dismissed ? 0.56 : 1 }}>
+                          <TableCell>{pill(x.party_id, "stone", true)}</TableCell>
+                          <TableCell>
+                            <Stack direction="row" spacing={0.85} alignItems="center" flexWrap="wrap" useFlexGap>
+                              <Typography variant="body2" sx={{ fontWeight: 650, fontSize: 13.5, color: palette.ink }}>
+                                {x.name}
+                              </Typography>
+                              {x.source === "Companies House" && pill("Companies House", "teal")}
+                              {x.dismissed && pill("Dismissed", "stone")}
+                              {!x.dismissed && x.name_resolved === false && pill("Unconfirmed identity · Sanctions on hold", "amber")}
+                            </Stack>
+                            {Array.isArray(x.aliases) && x.aliases.length > 0 && (
+                              <Typography variant="caption" display="block" sx={{ mt: 0.35, color: palette.inkSub }}>
+                                Supplied name: {x.aliases.join(", ")}
+                              </Typography>
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            <Stack direction="row" spacing={0.65} alignItems="center" flexWrap="wrap" useFlexGap>
+                              {x.roles.map((r) => (
+                                <Box
+                                  key={r}
+                                  component="span"
+                                  sx={{
+                                    px: 1.05,
+                                    py: 0.2,
+                                    borderRadius: "999px",
+                                    border: "1px solid",
+                                    borderColor: palette.pillBorder,
+                                    bgcolor: palette.tileBg,
+                                    fontSize: 12,
+                                    fontWeight: 500,
+                                    color: palette.ink,
+                                  }}
+                                >
+                                  {nice(r)}
+                                </Box>
+                              ))}
+                              {!x.individual && x.party_id !== "P-0" && (
+                                <Typography variant="caption" sx={{ color: palette.inkSub }}>
+                                  (Corporate)
+                                </Typography>
+                              )}
+                            </Stack>
+                          </TableCell>
+                          <TableCell sx={{ fontVariantNumeric: "tabular-nums", color: pctText === "—" ? palette.inkMuted : palette.ink }}>
+                            {pctText}
+                          </TableCell>
+                          <TableCell>
+                            {idText ? (
+                              <Typography variant="body2" sx={{ fontSize: 13, color: palette.inkSub }}>
+                                {idText}
+                              </Typography>
+                            ) : (
+                              <Typography variant="caption" sx={{ fontStyle: "italic", color: palette.inkMuted }}>
+                                No additional identifiers on file (matched by name)
+                              </Typography>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            )}
+          </CardContent>
+        </Card>
+      </Grid>
+
+      {/* 3. Registry Discrepancies */}
+      <Grid size={{ xs: 12, lg: 7 }}>
+        <Card sx={cardSx}>
+          {cardHeader(
+            "Registry Discrepancies",
+            reg?.status === "not_found"
+              ? `Entity not located on ${provider}`
+              : reg?.status === "unavailable"
+                ? `Automated lookup via ${provider} unavailable`
+                : "Material differences identified between dealer-supplied information and official registry records.",
+            undefined,
+            discrepancies.length > 0 ? pill(openDiscrepancies > 0 ? `${openDiscrepancies} open` : "Resolved", openDiscrepancies > 0 ? "amber" : "emerald") : undefined,
+          )}
+          <CardContent sx={{ px: { xs: 2, sm: 2.75 }, py: 2.25 }}>
+            {discrepancies.length === 0 ? (
+              reg?.status === "unavailable" ? (
+                <Alert severity="warning" sx={{ borderRadius: "8px" }}>
+                  Registry comparison could not be completed while automated lookup was unavailable.
+                </Alert>
+              ) : (
+                <Stack
+                  direction="row"
+                  spacing={1}
+                  alignItems="center"
+                  sx={{
+                    p: 2,
+                    borderRadius: "10px",
+                    bgcolor: palette.trayBg,
+                    border: "1px solid",
+                    borderColor: palette.trayBorder,
+                  }}
+                >
+                  <CheckCircleIcon sx={{ fontSize: 18, color: palette.emeraldText, flexShrink: 0 }} />
+                  <Typography variant="body2" sx={{ color: palette.ink }}>
+                    No discrepancies found between supplied information and official registry records.
+                  </Typography>
+                </Stack>
+              )
+            ) : (
+              <Stack spacing={1.5}>
+                {discrepancies.map((x: Any, i: number) => {
+                  const resolved = Boolean(x.resolved_by);
+                  return (
+                    <Box
+                      key={i}
+                      sx={{
+                        p: 1.75,
+                        borderRadius: "10px",
+                        bgcolor: resolved ? palette.trayBg : palette.amberBg,
+                        border: "1px solid",
+                        borderColor: resolved ? palette.trayBorder : palette.amberBorder,
+                        borderLeftWidth: 3.5,
+                        borderLeftColor: resolved ? palette.emerald : palette.amberAccent,
+                      }}
+                    >
+                      <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} justifyContent="space-between" alignItems={{ sm: "center" }}>
+                        <Box sx={{ minWidth: 0 }}>
+                          <Stack direction="row" spacing={0.85} alignItems="center" flexWrap="wrap" useFlexGap>
+                            <Typography variant="body2" sx={{ fontWeight: 700, color: palette.ink }}>
+                              {nice(x.field)}
+                            </Typography>
+                            {x.party_id && pill(x.party_id, "stone", true)}
+                            {x.registry_party_id && pill(`Added as ${x.registry_party_id}`, "teal")}
+                            {x.officer_id && pill(`Officer ${x.officer_id}`, "stone", true)}
+                            {resolved && pill("Resolved", "emerald")}
+                          </Stack>
+                          <Typography variant="body2" sx={{ mt: 0.6, fontSize: 13.5, color: palette.ink }}>
+                            {plain(x.issue)}
+                          </Typography>
+                          <Typography variant="caption" display="block" sx={{ mt: 0.5, fontSize: 12.5, color: palette.inkSub }}>
+                            Supplied: <Box component="span" sx={{ fontWeight: 600, color: palette.ink }}>{x.supplied ?? "None"}</Box>
+                            {" "}→ Registry: <Box component="span" sx={{ fontWeight: 600, color: palette.ink }}>{x.registry ?? "None"}</Box>
+                          </Typography>
+                          {resolved && (
+                            <Typography variant="caption" display="block" sx={{ mt: 0.75, fontWeight: 600, color: palette.emeraldText }}>
+                              Resolved by {x.resolved_by}{x.resolution_mode ? ` (${nice(x.resolution_mode).toLowerCase()})` : ""}: {x.resolution}
+                              {Array.isArray(x.auto_screened) && x.auto_screened.length > 0 && ` · Auto-screened: ${x.auto_screened.join(", ")}`}
+                            </Typography>
+                          )}
+                        </Box>
+                        {!resolved && (
+                          <Box sx={{ flexShrink: 0, ...outlinedBtnWrapSx }}>
+                            {p.resolve_discrepancy?.allowed ? (
+                              <DiscrepancyDialog
+                                discrepancy={x}
+                                party={x.party_id ? parties.find((q) => q.party_id === x.party_id) : undefined}
+                                verificationUrl={reg?.verification_url}
+                                providerName={reg?.provider}
+                                onSubmit={(payload) => act.mutateAsync({ action: "resolve_discrepancy", body: { ...payload, idx: i, _prereq: d.prereq[`disc:${i}`] } })}
+                              />
+                            ) : (
+                              <Locked button="Resolve" perm={p.resolve_discrepancy} />
+                            )}
+                          </Box>
+                        )}
+                      </Stack>
+                    </Box>
+                  );
+                })}
+              </Stack>
+            )}
+          </CardContent>
+        </Card>
+      </Grid>
+
+      {/* 4. Potential Duplicate Parties */}
+      <Grid size={{ xs: 12, lg: 5 }}>
+        <Card sx={cardSx}>
+          {cardHeader(
+            "Potential Duplicate Parties",
+            "Records sharing a name without distinguishing identifiers. Resolution requires Case Owner confirmation.",
+            undefined,
+            duplicates.length > 0 ? pill(openDuplicates > 0 ? `${openDuplicates} open` : "Resolved", openDuplicates > 0 ? "amber" : "emerald") : undefined,
+          )}
+          <CardContent sx={{ px: { xs: 2, sm: 2.75 }, py: 2.25 }}>
+            {duplicates.length === 0 ? (
+              <Stack
+                direction="row"
+                spacing={1}
+                alignItems="center"
+                sx={{
+                  p: 2,
+                  borderRadius: "10px",
+                  bgcolor: palette.trayBg,
+                  border: "1px solid",
+                  borderColor: palette.trayBorder,
+                }}
+              >
+                <CheckCircleIcon sx={{ fontSize: 18, color: palette.emeraldText, flexShrink: 0 }} />
+                <Typography variant="body2" sx={{ color: palette.ink }}>
+                  No potential duplicate parties identified.
+                </Typography>
+              </Stack>
+            ) : (
+              <Stack spacing={1.5}>
+                {duplicates.map((x: Any, i: number) => {
+                  const both = (x.party_ids as string[]).map((id) => parties.find((q) => q.party_id === id));
+                  const resolved = Boolean(x.resolved_by);
+                  return (
+                    <Box
+                      key={x.id}
+                      sx={{
+                        p: 1.75,
+                        borderRadius: "10px",
+                        bgcolor: resolved ? palette.trayBg : palette.amberBg,
+                        border: "1px solid",
+                        borderColor: resolved ? palette.trayBorder : palette.amberBorder,
+                        borderLeftWidth: 3.5,
+                        borderLeftColor: resolved ? palette.emerald : palette.amberAccent,
+                      }}
+                    >
+                      <Stack direction="row" spacing={1} justifyContent="space-between" alignItems="center" flexWrap="wrap" useFlexGap>
+                        <Box sx={{ minWidth: 0 }}>
+                          <Stack direction="row" spacing={0.65} alignItems="center" flexWrap="wrap" useFlexGap>
+                            {(x.party_ids as string[]).map((id) => <Box key={id} component="span">{pill(id, "stone", true)}</Box>)}
+                            {resolved && pill(x.outcome === "merge" ? "Merged" : "Distinct", "emerald")}
+                          </Stack>
+                          <Typography variant="body2" sx={{ mt: 0.65, color: palette.ink }}>
+                            Share the name <b>{x.name}</b>
+                          </Typography>
+                          {resolved && (
+                            <Typography variant="caption" display="block" sx={{ mt: 0.5, fontWeight: 600, color: palette.emeraldText }}>
+                              {x.outcome === "merge" ? "Merged" : "Distinct individuals"} · {x.resolved_by}: {x.reason}
+                            </Typography>
+                          )}
+                        </Box>
+                        {!resolved && (
+                          <Box sx={{ flexShrink: 0, ...outlinedBtnWrapSx }}>
+                            <ActionDialog
+                              button="Decide"
+                              title={`Potential duplicate: ${x.party_ids.join(" / ")}`}
+                              submitLabel="Record decision"
+                              variant="outlined"
+                              perm={p.resolve_duplicate_party}
+                              fields={[
+                                {
+                                  name: "outcome",
+                                  label: "Decision",
+                                  options: [
+                                    { value: "distinct", label: "Distinct individuals — retain both records" },
+                                    { value: "merge", label: "Same individual — merge into primary reference" },
+                                  ],
+                                },
+                                { name: "reason", label: "Rationale (supporting evidence)", required: true, multiline: true },
+                              ]}
+                              onSubmit={(v) => act.mutateAsync({ action: "resolve_duplicate_party", body: { ...v, idx: i, _prereq: d.prereq[`dup:${i}`] } })}
+                            >
+                              {both.map((q, n) => q && (
+                                <Alert key={n} severity="info">
+                                  <b>{q.name} ({q.party_id})</b>: {q.roles.map(nice).join(", ")}. {identifiers(q) || "No identifiers on file."}
+                                  {" "}Checks: {(st.checks ?? []).filter((c: Any) => c.party_id === q.party_id).map((c: Any) => `${nice(c.check)} ${nice(c.result).toLowerCase()}`).join(", ") || "none"}.
+                                </Alert>
+                              ))}
+                            </ActionDialog>
+                          </Box>
+                        )}
+                      </Stack>
+                    </Box>
+                  );
+                })}
+              </Stack>
+            )}
+          </CardContent>
+        </Card>
       </Grid>
     </Grid>
   );
@@ -788,12 +1573,12 @@ export function ChecksTab({ d }: P) {
           {st.applicability?.activities?.cra?.decision === "REUSE"
             ? <Alert severity="success">Covered by the assessment from {st.applicability.source.case_id}</Alert>
             : st.cra_recorded_by && !d.gate?.check_register?.some((r: Any) => r.check === "cra" && r.status === "reperform") ? (<Stack spacing={0.5}><Typography color="success.main"><CheckCircleIcon fontSize="small" sx={{ verticalAlign: "middle", mr: 0.5 }} />
-            {label(String(st.cra?.outcome ?? ""))} risk, recorded by {st.cra_recorded_by}</Typography>{st.cra && <Typography variant="body2">{st.cra.basis}</Typography>}</Stack>)
-            : <ActionDialog button="Record risk assessment" title="Customer risk assessment" submitLabel="Record"
-              perm={p.record_cra}
-              fields={[{ name: "outcome", label: "Risk", options: [{ value: "low", label: "Low" }, { value: "medium", label: "Medium" }, { value: "high", label: "High" }] },
-              { name: "basis", label: "Basis", required: true, multiline: true }]}
-              onSubmit={(v) => act.mutateAsync({ action: "record_cra", body: v })} />}
+              {label(String(st.cra?.outcome ?? ""))} risk, recorded by {st.cra_recorded_by}</Typography>{st.cra && <Typography variant="body2">{st.cra.basis}</Typography>}</Stack>)
+              : <ActionDialog button="Record risk assessment" title="Customer risk assessment" submitLabel="Record"
+                perm={p.record_cra}
+                fields={[{ name: "outcome", label: "Risk", options: [{ value: "low", label: "Low" }, { value: "medium", label: "Medium" }, { value: "high", label: "High" }] },
+                { name: "basis", label: "Basis", required: true, multiline: true }]}
+                onSubmit={(v) => act.mutateAsync({ action: "record_cra", body: v })} />}
         </Section>
         <Section title="Record a check done by hand" sub="Evidence is required">
           <ActionDialog button="Record a manual check" title="Record a manual check" submitLabel="Record" variant="outlined"
@@ -1029,10 +1814,10 @@ export function RequestTab({ d }: P) {
       {decision === "CONFIRMED"
         ? <Alert severity="success">Confirmed by {st.terms_confirmation.by} / {st.terms_confirmation.reason}</Alert>
         : <ActionDialog button="Confirm no change" title="Confirm unchanged lending and pricing" submitLabel="Confirm"
-            perm={p.confirm_terms} fields={[{ name: "reason", label: "Why there is no lending impact", required: true, multiline: true }]}
-            onSubmit={(v) => act.mutateAsync({ action: "confirm_terms", body: { ...v, _prereq: d.prereq.terms } })}>
-            Confirm only if facility, exposure, limit, terms and pricing are unchanged. Any change requires a fresh request and pricing approval.
-          </ActionDialog>}
+          perm={p.confirm_terms} fields={[{ name: "reason", label: "Why there is no lending impact", required: true, multiline: true }]}
+          onSubmit={(v) => act.mutateAsync({ action: "confirm_terms", body: { ...v, _prereq: d.prereq.terms } })}>
+          Confirm only if facility, exposure, limit, terms and pricing are unchanged. Any change requires a fresh request and pricing approval.
+        </ActionDialog>}
     </Section>;
   }
   return (

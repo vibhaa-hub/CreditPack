@@ -3,7 +3,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type CaseDetail } from "./api";
 import { useNotify } from "./notify";
 
-export const useMe = () => useQuery({ queryKey: ["me"], queryFn: api.me, staleTime: 60_000, retry: false });
+export const useMe = () =>
+  useQuery({
+    queryKey: ["me"],
+    queryFn: api.me,
+    staleTime: 60_000,
+    retry: false,
+    refetchOnWindowFocus: (q) => Boolean(q.state.data),
+  });
 
 export const useCase = (sid: string) =>
   useQuery({ queryKey: ["case", sid], queryFn: () => api.case(sid),

@@ -356,26 +356,23 @@ export function deriveWorkflowState(d: CaseDetail, events: AuditEvent[]): Derive
 
     // --- Post-Approval Nodes ---
     if (node.id === "post_handoffs") {
-      const visible = approved;
       const agentEvs = (eventsByActor.get("post_approval_agent") ?? []).filter(e => e.tool === "initiate_handoffs");
       const { chips } = deriveAgentTools(node, agentEvs, isRunning, openToolByActor);
       const [doneH, totalH] = countOf(handoffs, h => h.status === "complete" || (h.status === "closed" && !!h.reason?.trim()));
       const isAct = isRunning && activeAgentId === "post_approval_agent" && (!activeToolName || activeToolName === "initiate_handoffs");
-      const status: NodeStatus = !visible
+      const status: NodeStatus = !approved
         ? "not_started"
         : isAct
           ? "running"
           : totalH > 0 && doneH === totalH
             ? "completed"
-            : approved
-              ? "waiting"
-              : "not_started";
+            : "waiting";
       nodesById.set(node.id, {
         node,
         status,
-        visibleInLive: visible,
+        visibleInLive: true,
         responsible: totalH ? "Operations" : "Case Owner / Operations",
-        statusLabel: status === "running" ? "Running" : status === "completed" ? "Complete" : status === "waiting" ? (totalH ? `${doneH}/${totalH} done` : "Ready") : "Pending",
+        statusLabel: status === "running" ? "Running" : status === "completed" ? "Complete" : status === "waiting" ? (totalH ? `${doneH}/${totalH} done` : "Ready") : "Not started",
         summary: totalH ? `${doneH} of ${totalH} handoffs complete` : approved ? "Ready to start handoffs" : "After credit approval",
         detailLines: handoffs.map((h) => `${nice(h.task || h.team || h.name || "Handoff")} (${personName(h.owner) || "Operations"}) — ${nice(h.status)}`),
         tools: chips,
@@ -386,11 +383,11 @@ export function deriveWorkflowState(d: CaseDetail, events: AuditEvent[]): Derive
     }
 
     if (node.id === "post_conditions") {
-      const visible = approved && (st.credit_outcome === "approved with conditions" || conditions.length > 0);
+      const visible = !approved || st.credit_outcome === "approved with conditions" || conditions.length > 0;
       const conditionRows = (st.conditions ?? conditions.map(c => c.condition)).map((name: string, i: number) =>
         conditions[i]?.condition === name ? conditions[i] : { condition: name, status: "open" });
       const [doneC, totalC] = countOf<Rec>(conditionRows, c => c.status === "satisfied" && !!c.evidence?.trim());
-      const status: NodeStatus = !visible
+      const status: NodeStatus = !approved
         ? "not_started"
         : totalC > 0 && doneC === totalC
           ? "completed"
@@ -399,8 +396,8 @@ export function deriveWorkflowState(d: CaseDetail, events: AuditEvent[]): Derive
         node,
         status,
         visibleInLive: visible,
-        statusLabel: status === "completed" ? "Satisfied" : totalC ? `${totalC - doneC} open` : "Review conditions",
-        summary: totalC ? `${doneC} of ${totalC} conditions satisfied` : "Conditions of approval",
+        statusLabel: status === "not_started" ? "Not started" : status === "completed" ? "Satisfied" : totalC ? `${totalC - doneC} open` : "Review conditions",
+        summary: status === "not_started" ? "If approved with conditions" : totalC ? `${doneC} of ${totalC} conditions satisfied` : "Conditions of approval",
         detailLines: conditionRows.map((c: Rec) => `${c.text || c.condition || "Condition"} — ${c.status === "satisfied" && !c.evidence?.trim() ? "Evidence missing" : nice(c.status)}`),
         tools: [],
         eventCount: doneC,
@@ -409,18 +406,17 @@ export function deriveWorkflowState(d: CaseDetail, events: AuditEvent[]): Derive
     }
 
     if (node.id === "post_closure") {
-      const visible = approved;
       const agentEvs = (eventsByActor.get("post_approval_agent") ?? []).filter(e => e.tool && e.tool !== "initiate_handoffs");
       const { chips } = deriveAgentTools(node, agentEvs, isRunning, openToolByActor);
       const closed = d.lifecycle === "completed";
       const nextReview = st.next_review?.due ?? st.next_review_date;
       const checking = isRunning && activeAgentId === "post_approval_agent" && ["check_case_closure", "next_review_date"].includes(activeToolName ?? "");
-      const status: NodeStatus = !visible ? "not_started" : checking ? "running" : closed ? "completed" : "waiting";
+      const status: NodeStatus = !approved ? "not_started" : checking ? "running" : closed ? "completed" : "waiting";
       nodesById.set(node.id, {
         node,
         status,
-        visibleInLive: visible,
-        statusLabel: closed ? "Closed" : approved ? "Pending" : "Pending",
+        visibleInLive: true,
+        statusLabel: status === "not_started" ? "Not started" : closed ? "Closed" : "Pending",
         summary: closed
           ? (nextReview ? `Closed · next review ${nextReview}` : "Lifecycle complete")
           : approved
