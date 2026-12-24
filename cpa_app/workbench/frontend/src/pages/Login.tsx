@@ -555,7 +555,6 @@ export default function Login({ carouselIntervalMs = CAROUSEL_INTERVAL_MS }: { c
                 onChange={(e) => setU(e.target.value)}
                 onBlur={() => setU((v) => v.trim())}
                 autoComplete="username"
-                autoFocus
                 required
                 sx={{
                   "& .MuiOutlinedInput-root": {
@@ -605,6 +604,7 @@ export default function Login({ carouselIntervalMs = CAROUSEL_INTERVAL_MS }: { c
                   },
                 }}
                 sx={{
+                  "& input::-ms-reveal, & input::-ms-clear": { display: "none" },
                   "& .MuiOutlinedInput-root": {
                     borderRadius: "8px",
                     bgcolor: dark ? "#141716" : "#FFFFFF",

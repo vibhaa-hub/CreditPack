@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom";
 import {
   Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Card, CardContent, Chip, FormControlLabel, Grid2 as Grid,
   LinearProgress, Link, List, ListItem, ListItemIcon, ListItemText, Stack, Switch, Table, TableBody, TableCell,
-  TableContainer, TableHead, TableRow, TextField, Typography, useTheme
+  TableContainer, TableHead, TableRow, Typography, useTheme
 } from "@mui/material";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
@@ -13,7 +13,7 @@ import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import RadioButtonUncheckedIcon from "@mui/icons-material/RadioButtonUnchecked";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
-import { api, docUrl, fmtMoney, label, packUrl, type CaseDetail, type Gap, type Party } from "../api";
+import { api, fmtMoney, label, packUrl, type CaseDetail, type Gap, type Party } from "../api";
 import { financialPrompt, financialText, qualityMessage } from "../financialPrompt";
 import { useAct, useMe } from "../hooks";
 import { useNotify } from "../notify";
@@ -1735,67 +1735,7 @@ export function AnalysisTab({ d }: P) {
 }
 
 // ---------------------------------------------------------------- Narrative
-/** An evidence reference, linked to the case document it names when there is one. */
-function EvidenceRef({ d, text }: { d: CaseDetail; text: string }) {
-  const doc = (d.state.documents ?? []).find((x: Any) => text.includes(x.doc_id) || text.includes(x.filename));
-  if (!doc) return <Chip size="small" label={text} sx={{ mr: 0.5, mb: 0.5 }} />;
-  const shown = text.replace(doc.doc_id, doc.filename);
-  return <Chip size="small" component="a" clickable href={docUrl(d.sid, doc.doc_id)} target="_blank" rel="noopener noreferrer"
-    icon={<OpenInNewIcon />} label={shown} sx={{ mr: 0.5, mb: 0.5 }} />;
-}
-
-export function NarrativeTab({ d }: P) {
-  const st = d.state, act = useAct(d.sid), p = d.permissions;
-  const [editing, setEditing] = useState<Record<string, string | undefined>>({});
-  const sections = Object.entries(st.sections ?? {}) as [string, Any][];
-  if (!sections.length) return <Section title="Narrative"><Empty>No sections drafted yet.</Empty></Section>;
-  const review = (name: string, decision: string, extra: Record<string, string> = {}) =>
-    act.mutateAsync({ action: "review_section", body: { section: name, decision, ...extra, _prereq: d.prereq[`sec:${name}`] } })
-      .then(() => setEditing({ ...editing, [name]: undefined }));
-  return (
-    <Stack spacing={2}>
-      {sections.map(([name, s]) => {
-        const findings = (st.critic_findings ?? []).filter((f: Any) => f.section === name);
-        const ed = editing[name];
-        return (
-          <Section key={name} title={<>{label(name)} <Typography component="span" variant="caption" color="text.secondary">version {s.version}</Typography></>}
-            action={s.reviewed ? <StatusChip tone="success" label={`Accepted by ${s.reviewed_by ?? "owner"}`} />
-              : <StatusChip tone="warning" label="Drafted by the agents: needs your review" />}>
-            <Grid container spacing={2}>
-              <Grid size={{ xs: 12, md: 8 }}>
-                {ed !== undefined ? <TextField multiline minRows={6} fullWidth value={ed} onChange={(e) => setEditing({ ...editing, [name]: e.target.value })} />
-                  : <Typography variant="body2" sx={{ whiteSpace: "pre-wrap" }}>{s.text}</Typography>}
-              </Grid>
-              <Grid size={{ xs: 12, md: 4 }}>
-                <Typography variant="subtitle2">Evidence relied on</Typography>
-                {(s.evidence ?? []).length ? s.evidence.map((e: string) => <EvidenceRef key={e} d={d} text={e} />)
-                  : <Typography variant="caption" color="error">No evidence cited: every statement must point to its evidence</Typography>}
-                {findings.map((f: Any, i: number) => <Alert key={i} severity="warning" sx={{ mt: 1 }}>Reviewer agent: {plain(f.issue)}. {plain(f.required_change)}</Alert>)}
-                {d.diffs[name] && (
-                  <Accordion disableGutters variant="outlined" sx={{ mt: 1 }}>
-                    <AccordionSummary expandIcon={<ExpandMoreIcon />}><Typography variant="body2">Changes from the previous version</Typography></AccordionSummary>
-                    <AccordionDetails><Box component="pre" sx={{ fontSize: 12, overflowX: "auto", m: 0 }}>{d.diffs[name]}</Box></AccordionDetails>
-                  </Accordion>)}
-              </Grid>
-            </Grid>
-            {!s.reviewed && (p.review_section?.allowed ? (
-              <Stack direction="row" spacing={1} sx={{ mt: 2 }}>
-                {ed === undefined ? (<>
-                  <Button variant="contained" color="success" disabled={act.isPending} onClick={() => review(name, "accept")}>Accept</Button>
-                  <Button variant="outlined" onClick={() => setEditing({ ...editing, [name]: s.text })}>Amend</Button>
-                  <ActionDialog button="Reject" title={`Reject ${label(name)}`} submitLabel="Reject section" variant="outlined" color="error"
-                    fields={[{ name: "reason", label: "Why it is rejected, so it can be redrafted", required: true, multiline: true }]}
-                    onSubmit={(v) => review(name, "reject", { reason: v.reason })}>
-                    <Typography variant="body2" color="text.secondary">The section is removed from the pack and has to be drafted again.</Typography>
-                  </ActionDialog></>)
-                  : (<><Button variant="contained" disabled={act.isPending || !ed.trim()} onClick={() => review(name, "amend", { text: ed })}>Save amended text</Button>
-                    <Button onClick={() => setEditing({ ...editing, [name]: undefined })}>Cancel</Button></>)}
-              </Stack>) : <Box sx={{ mt: 1 }}><Locked button="Review" perm={p.review_section} /></Box>)}
-          </Section>);
-      })}
-    </Stack>
-  );
-}
+export { NarrativeTab } from "./NarrativeTab";
 
 // ---------------------------------------------------------------- Request & pricing
 export function RequestTab({ d }: P) {
